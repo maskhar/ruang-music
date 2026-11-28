@@ -70,6 +70,7 @@ export function createApp(config: Config, provided?: Store, services: {
   const app = express(), server = createServer(app), wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
   const observer = initial.observer;
   const clients = new Map<string, { socket: WebSocket; token: string; roomId: string }>();
+  const tvClients = new Map<WebSocket,{token:string;roomId:string}>();
   const controllers: Role[] = ['owner','operator'];
   const roomCards = (user: User) => identity.rooms(user).map(room => {
     const rt = runtimes.get(room.id) ?? runtime(room.id);
@@ -90,6 +91,7 @@ export function createApp(config: Config, provided?: Store, services: {
     (largerPayload ? controlsJson : standardJson)(req,res,next);
   },cookieParser());
   app.get('/healthz', (_req, res) => res.json({ ok: true, queueMode: 'application', rooms: true }));
+  app.use('/tv',(_req,res,next)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});next();});
   const userFor = (req: express.Request) => { const user = identity.session(req.cookies?.carubra_session || ''); if (!user) throw new AppError('Masuk terlebih dahulu.', 401); return user; };
   const roomFor = (req: express.Request, roles?: Role[]) => { const user = userFor(req), roomId = req.get('x-room-id') || 'default'; identity.require(user,roomId,roles); return runtime(roomId); };
   const auth: express.RequestHandler = (req, res, next) => { try { userFor(req); res.set('Cache-Control', 'no-store'); next(); } catch { res.status(401).json({ error: 'Masuk terlebih dahulu.' }); } };
@@ -112,6 +114,18 @@ export function createApp(config: Config, provided?: Store, services: {
     res.clearCookie('carubra_session', { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, path: '/' }).json({ ok: true });
   });
   app.get('/api/rooms', auth, (req, res) => res.json({ rooms: roomCards(userFor(req)) }));
+  app.post('/api/rooms/:id/tv',auth,(req,res)=>{
+    const roomId=String(req.params.id);
+    const token=identity.createTvView(userFor(req),roomId);
+    for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV diganti');tvClients.delete(socket);}
+    res.status(201).json({url:config.origin+'/tv/'+token});
+  });
+  app.delete('/api/rooms/:id/tv',auth,(req,res)=>{
+    const roomId=String(req.params.id);
+    identity.revokeTvView(userFor(req),roomId);
+    for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV dicabut');tvClients.delete(socket);}
+    res.json({ok:true});
+  });
   app.get('/api/admin/users', auth, (req,res) => res.json({users:identity.users(userFor(req))}));
   app.post('/api/admin/users', auth, (req,res) => {
     const body=z.discriminatedUnion('role',[
@@ -146,6 +160,7 @@ export function createApp(config: Config, provided?: Store, services: {
       });
       await rt.notificationTask;
       identity.deleteRoom(user,id);
+      for(const [socket,view] of tvClients)if(view.roomId===id){socket.close(1008,'Ruang dihapus');tvClients.delete(socket);}
       rt.observer.stop();
       rt.spotify.retire();
       for (const [connectionId,client] of clients) {
@@ -324,13 +339,26 @@ export function createApp(config: Config, provided?: Store, services: {
   });
   const publicRequest = (r: SongRequest | null) => { if (!r) return null; const { senderId: _sender, messageId: _message, groupId: _group, ...publicData } = r; return publicData; };
   const snapshot = (rt: Runtime) => ({ roomId:rt.id, current: publicRequest(rt.queue.current()), queue: rt.store.list('queued', 500).map(publicRequest), history: rt.store.list(undefined, 20).map(publicRequest), playback: rt.queue.playback, spotifyPlayback: rt.observer.state, notificationsFailed: Number((rt.store.db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status IN ('failed','uncertain')").get() as any).count), spotifyConnected: rt.spotify.connected, spotifyConfigured: !!config.clientId, whatsappConfigured: !!(config.wahaKey && config.wahaUrl), callbackUrl: config.origin + '/auth/spotify/callback', origin: config.origin });
+  const tvSnapshot=(rt:Runtime)=>{
+    const state=snapshot(rt),current=state.current;
+    const active=current && current.status==='playing' && (state.playback.connected || state.spotifyPlayback.current?.uri===current.uri) ? current : null;
+    const track=(item:NonNullable<typeof current>)=>({title:item.title,artist:item.artist,image:item.image,durationMs:item.durationMs,requester:/^\+?\d{8,}(?:@[^\s]+)?$/.test(item.requester.trim())?'Tamu':item.requester});
+    return {roomName:rt.name,current:active?track(active):null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,4).map(track),playback:active?{paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt}:null};
+  };
+  app.get('/api/tv/:token', (req,res)=>{
+    const token=String(req.params.token);
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new AppError('Tampilan TV tidak tersedia.',404);
+    const room=identity.tvRoom(token);
+    if(!room)throw new AppError('Tampilan TV tidak tersedia.',404);
+    res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).json(tvSnapshot(runtime(room.roomId)));
+  });
   const broadcast = (rt: Runtime) => {
     if (retiringRooms.has(rt.id) || !runtimes.has(rt.id)) return;
     const roomClients = [...clients.values()].filter(client => client.roomId === rt.id &&
       client.socket.readyState === WebSocket.OPEN && validClient(client.token,rt.id));
-    if (!roomClients.length) return;
-    const message = JSON.stringify({type:'snapshot',data:snapshot(rt)});
-    for (const client of roomClients) client.socket.send(message);
+    if(roomClients.length){const message=JSON.stringify({type:'snapshot',data:snapshot(rt)});for(const client of roomClients)client.socket.send(message);}
+    const viewers=[...tvClients].filter(([socket,view])=>socket.readyState===WebSocket.OPEN&&view.roomId===rt.id);
+    if(viewers.length){const message=JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt)});for(const [socket,view] of viewers){if(identity.tvRoom(view.token)?.roomId===rt.id)socket.send(message);else{socket.close(1008,'Tautan TV dicabut');tvClients.delete(socket);}}}
   };
   queue.on('change', () => broadcast(initial));
   observer.on('change', () => {
@@ -597,6 +625,14 @@ export function createApp(config: Config, provided?: Store, services: {
     const token = (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('carubra_session='))?.slice('carubra_session='.length) || '';
     if (!req.url?.startsWith('/ws')) { socket.destroy(); return; }
     const url = new URL(req.url,config.origin);
+    if(url.pathname==='/tv/ws'){
+      const viewToken=url.searchParams.get('token')||'';
+      const room=/^[A-Za-z0-9_-]{43}$/.test(viewToken)?identity.tvRoom(viewToken):null;
+      if(!room || (origin!==config.origin && !(process.env.NODE_ENV!=='production'&&origin==='http://127.0.0.1:5173'))){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
+      const rt=runtime(room.roomId);
+      wss.handleUpgrade(req,socket,head,ws=>{tvClients.set(ws,{token:viewToken,roomId:room.roomId});ws.send(JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt)}));ws.on('message',()=>ws.close(1008,'TV hanya-baca'));ws.on('close',()=>tvClients.delete(ws));ws.on('error',()=>ws.terminate());});
+      return;
+    }
     const roomId = url.searchParams.get('roomId') || 'default';
     if (url.pathname !== '/ws' || !validClient(token,roomId) || (origin !== config.origin && !(process.env.NODE_ENV !== 'production' && origin === 'http://127.0.0.1:5173'))) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
@@ -608,6 +644,7 @@ export function createApp(config: Config, provided?: Store, services: {
   if (!provided) for (const id of identity.listActiveRoomIds()) runtime(id);
   const timer = setInterval(() => {
     const watched = new Set<string>();
+    for(const [socket,view] of tvClients){if(socket.readyState!==WebSocket.OPEN||identity.tvRoom(view.token)?.roomId!==view.roomId){socket.close(1008,'Tautan TV berakhir');tvClients.delete(socket);}else{watched.add(view.roomId);socket.ping();}}
     for (const [id,client] of clients) {
       if (retiringRooms.has(client.roomId)) continue;
       const role = validClient(client.token,client.roomId);
@@ -632,6 +669,7 @@ export function createApp(config: Config, provided?: Store, services: {
   return { app, server, store, spotify, queue, notifications, observer, runtime, close: () => {
     clearInterval(timer);
     for (const client of clients.values()) client.socket.terminate();
+    for (const socket of tvClients.keys()) socket.terminate();
     clients.clear();
     wss.close();
     server.close();

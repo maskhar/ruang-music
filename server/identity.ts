@@ -35,6 +35,7 @@ export class Identity {
       CREATE TABLE IF NOT EXISTS invitations (hash TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), email TEXT NOT NULL COLLATE NOCASE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('operator','member')), expires INTEGER NOT NULL, UNIQUE(room_id,email));
       CREATE TABLE IF NOT EXISTS room_verifications (room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, code_ciphertext TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS command_receipts (id TEXT PRIMARY KEY, reply TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tv_views (token_hash TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), created_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS room_members_user ON room_members(user_id);
       CREATE INDEX IF NOT EXISTS room_groups_room ON room_groups(room_id);`);
     const roomColumns = this.db.prepare('PRAGMA table_info(rooms)').all() as {name:string}[];
@@ -73,6 +74,9 @@ export class Identity {
     return row ? this.publicUser(row) : null;
   }
   logout(token: string) { this.db.prepare('DELETE FROM sessions WHERE hash=?').run(hash(token)); }
+  createTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);const token=secret();this.transaction(()=>{this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);this.db.prepare('INSERT INTO tv_views VALUES(?,?,?)').run(hash(token),roomId,Date.now());});return token;}
+  revokeTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);}
+  tvRoom(token:string){if(!token||token.length>100)return null;const row=this.db.prepare('SELECT v.room_id roomId,r.name roomName FROM tv_views v JOIN rooms r ON r.id=v.room_id WHERE v.token_hash=? AND r.deleted_at IS NULL').get(hash(token)) as {roomId:string;roomName:string}|undefined;return row||null;}
   private requireAdmin(actor: User) { if (!actor.admin) throw new AppError('Hanya admin sistem yang dapat mengelola pengguna.',403); }
   users(actor: User) {
     this.requireAdmin(actor);

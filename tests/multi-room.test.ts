@@ -99,6 +99,26 @@ test('admin membuat akun pemilik baru beserta ruang yang ia kuasai',()=>{
   }finally{identity.close();}
 });
 
+test('tautan TV read-only, membocorkan metadata tampilan saja, dapat dicabut, dan hanya pemilik yang mengelola',async()=>{
+  const config=loadConfig({ADMIN_PASSWORD:'admin-password-long-enough',ENCRYPTION_KEY:'a'.repeat(64),APP_ORIGIN:'http://127.0.0.1:3210',INTEGRATION_TOKEN:'tv-test-token'});
+  const app=createApp(config,new Store(':memory:'));
+  await new Promise<void>(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  const base=`http://127.0.0.1:${(app.server.address() as {port:number}).port}`;
+  const request=async(path:string,method='GET',body?:unknown,cookie='')=>fetch(base+path,{method,headers:{Origin:config.origin,Cookie:cookie,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  try{
+    const login=await request('/api/login','POST',{password:config.password});assert.equal(login.status,200);const admin=login.headers.get('set-cookie')!.split(';')[0];
+    const created=await request('/api/rooms','POST',{name:'Ruang TV'},admin);const roomId=(await created.json() as {id:string}).id;
+    const made=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);assert.equal(made.status,201);const viewUrl=new URL((await made.json() as {url:string}).url);const token=viewUrl.pathname.split('/').at(-1)!;
+    const publicTrack={uri:'spotify:track:example',title:'Lagu TV',artist:'Artis',album:'Album',image:'https://i.scdn.co/image/example',durationMs:210000,url:'https://open.spotify.com/track/example',id:'test',requester:'628123456789',source:'whatsapp',senderId:'628123456789@c.us',messageId:'secret-message',groupId:'120363400000000123@g.us',status:'playing',createdAt:Date.now(),startedAt:Date.now(),positionMs:0,error:''};
+    app.runtime(roomId).queue.current=()=>publicTrack as any;app.runtime(roomId).queue.playback={connected:true,paused:false,positionMs:30000,durationMs:210000,updatedAt:Date.now(),volume:50,error:'secret',needsGesture:false} as any;
+    const read=await request(`/api/tv/${token}`);assert.equal(read.status,200);const view=await read.json() as any;assert.equal(view.roomName,'Ruang TV');assert.equal(view.current.requester,'Tamu');assert.equal(view.current.positionMs,undefined);assert.equal(JSON.stringify(view).includes('senderId'),false);assert.equal(JSON.stringify(view).includes('messageId'),false);assert.equal(JSON.stringify(view).includes('groupId'),false);assert.equal(JSON.stringify(view).includes('628123'),false);assert.equal(JSON.stringify(view).includes('spotify:track'),false);
+    assert.equal((await request(`/api/tv/${'x'.repeat(43)}`)).status,404);
+    const regularAccess=await request('/api/queue/clear','POST',{},'');assert.equal(regularAccess.status,401);
+    const issuedAgain=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);const rotatedToken=new URL((await issuedAgain.json() as {url:string}).url).pathname.split('/').at(-1)!;assert.equal((await request(`/api/tv/${token}`)).status,404);assert.equal((await request(`/api/tv/${rotatedToken}`)).status,200);
+    await request(`/api/rooms/${roomId}/tv`,'DELETE',{},admin);assert.equal((await request(`/api/tv/${rotatedToken}`)).status,404);
+  }finally{app.close();}
+});
+
 test('OAuth Spotify menolak akun sama lintas ruang tanpa mengganti token lama', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'ruang-oauth-'));
   const config = loadConfig({ ADMIN_PASSWORD: 'admin-password-long-enough', ENCRYPTION_KEY: 'a'.repeat(64), APP_ORIGIN: 'http://127.0.0.1:3210', DATA_DIR: folder, SPOTIFY_CLIENT_ID: 'test-client-id' });

@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+
+const token='T'.repeat(43);
+test('tampilan TV tanpa login menampilkan nama request, antrean realtime, tanpa player atau nomor WhatsApp',async({page},info)=>{
+  const requests:string[]=[];let socket:any;
+  if(info.project.name==='desktop')await page.setViewportSize({width:1920,height:1080});
+  const track=(title:string)=>({title,artist:'Red Valley',image:'',requester:'Rina Wijaya',durationMs:180000});
+  await page.route('**/api/**',route=>{requests.push(route.request().url());if(route.request().url().endsWith(`/api/tv/${token}`))return route.fulfill({json:{roomName:'Cafe Senja',current:track('Marah'),queue:[track('Merah')],playback:{paused:false,positionMs:30000,durationMs:180000,updatedAt:Date.now()}}});return route.fulfill({status:403,json:{error:'No access'}});});
+  await page.routeWebSocket('**/tv/ws**',ws=>{socket=ws;ws.send(JSON.stringify({type:'tv_snapshot',data:{roomName:'Cafe Senja',current:track('Marah'),queue:[track('Merah')],playback:{paused:false,positionMs:30000,durationMs:180000,updatedAt:Date.now()}}}));});
+  await page.goto(`/tv/${token}`);
+  await expect(page.getByRole('heading',{name:'Marah'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Lagu sedang diputar'}).getByText('Diminta oleh Rina Wijaya')).toBeVisible();
+  await expect(page.getByText('Merah')).toBeVisible();
+  await page.screenshot({path:`test-results/tv-${info.project.name}.png`,fullPage:true});
+  expect(requests.every(url=>url.endsWith(`/api/tv/${token}`))).toBe(true);
+  await expect(page.getByRole('button')).toHaveCount(0);
+  socket.send(JSON.stringify({type:'tv_snapshot',data:{roomName:'Cafe Senja',current:null,queue:[],playback:null}}));
+  await expect(page.getByRole('heading',{name:'Hari ini, dengar apa?'})).toBeVisible();
+  await expect(page.getByText('Belum ada request berikutnya.')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  if(info.project.name==='desktop')expect(await page.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight)).toBe(true);
+});
