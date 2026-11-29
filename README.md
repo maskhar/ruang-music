@@ -53,7 +53,7 @@ Satu akun Spotify untuk instalasi ini, satu browser sebagai sumber audio. Browse
 
 Spotify Premium serta izin aplikasi Spotify diperlukan. Client ID bukan jenis paket Premium; akun Spotify yang login menentukan hak playback. Callback terdaftar:
 
-`https://spotify.carubra.com/auth/spotify/callback`
+`https://ruangmusic.carubra.com/auth/spotify/callback`
 
 Domain Cloudflare Tunnel mengarah ke `http://spotify-player:3210` di `carubra-network`. Browser Android memerlukan HTTPS, DRM/Widevine dan dukungan SDK. Volume Android mungkin hanya bisa lewat tombol perangkat. Pemakaian komersial mengikuti ketentuan Spotify.
 
@@ -122,9 +122,9 @@ docker compose ps
 
 Deploy perintah ini tidak mengganti container/volume produksi. Jangan memakai volume produksi atau menjalankan `docker compose down -v`. Perubahan branch development baru masuk produksi melalui proses merge yang disengaja. Image ini tetap memakai build production untuk hasil uji yang konsisten; kode baru tersedia setelah build ulang.
 
-Domain development: `https://dev-spotify.carubra.com`.
-Spotify callback: `https://dev-spotify.carubra.com/auth/spotify/callback`.
-Tambahkan Published application route pada Cloudflare Tunnel carubra untuk hostname `dev-spotify.carubra.com` dengan service HTTP `http://dev-spotify-player:3210`.
+Domain development: `https://dev-ruangmusic.carubra.com`.
+Spotify callback: `https://dev-ruangmusic.carubra.com/auth/spotify/callback`.
+Tambahkan Published application route pada Cloudflare Tunnel carubra untuk hostname `dev-ruangmusic.carubra.com` dengan service HTTP `http://dev-spotify-player:3210`.
 Container development terhubung ke `carubra-network` untuk ingress tunnel; volume/database tetap terpisah. Port localhost 3211 tetap tersedia untuk health check. Login/operator memakai domain HTTPS karena cookie Secure mengikuti APP_ORIGIN.
 
 ### Integrasi development
@@ -139,7 +139,7 @@ Login admin awal memakai `owner@local` dan `ADMIN_PASSWORD` pada `.env` developm
 
 Anggota dapat mencari dan meminta lagu. Operator dapat mengatur player dan antrean. Pemilik dan operator dapat memasangkan grup WhatsApp dan menghubungkan Spotify. Pemilik juga dapat melepas grup serta mengelola keanggotaan.
 
-Hubungkan akun Spotify Premium berbeda untuk setiap ruang yang akan memutar bersamaan. Callback tetap `https://dev-spotify.carubra.com/auth/spotify/callback`. Browser yang aktif mengeluarkan audio untuk ruang yang dipilih.
+Hubungkan akun Spotify Premium berbeda untuk setiap ruang yang akan memutar bersamaan. Callback tetap `https://dev-ruangmusic.carubra.com/auth/spotify/callback`. Browser yang aktif mengeluarkan audio untuk ruang yang dipilih.
 
 Untuk memasangkan grup pengujian:
 
