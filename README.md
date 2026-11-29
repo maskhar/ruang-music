@@ -49,9 +49,9 @@ Setiap ruang memakai akun Spotify dan browser player sendiri. Operator dapat men
 
 Spotify Premium serta izin aplikasi Spotify diperlukan. Client ID bukan jenis paket Premium; akun Spotify yang login menentukan hak playback. Callback terdaftar:
 
-`https://spotify.carubra.com/auth/spotify/callback`
+`https://ruangmusic.carubra.com/auth/spotify/callback`
 
-Domain Cloudflare Tunnel mengarah ke `http://spotify-player:3210` di `carubra-network`. Browser Android memerlukan HTTPS, DRM/Widevine dan dukungan SDK. Volume Android mungkin hanya bisa lewat tombol perangkat. Pemakaian komersial mengikuti ketentuan Spotify.
+Domain `ruangmusic.carubra.com` pada Cloudflare Tunnel mengarah ke `http://spotify-player:3210` di `carubra-network`. Browser Android memerlukan HTTPS, DRM/Widevine dan dukungan SDK. Volume Android mungkin hanya bisa lewat tombol perangkat. Pemakaian komersial mengikuti ketentuan Spotify.
 
 Saat membuka browser player pertama kali, tekan **Aktifkan player**. Request menunggu dapat mulai otomatis. Penanda tab player tersimpan dalam sessionStorage untuk mencoba pemulihan sesudah refresh; dashboard lain tidak otomatis mengambil alih. Untuk memindahkan audio, gunakan Ambil alih. Saat pause/stop, server menyimpan status jeda; `/resume` melanjutkan.
 
@@ -82,7 +82,7 @@ npm run test:browser
 .\scripts\backup.ps1
 docker compose up -d --build --wait player
 docker compose ps
-Invoke-RestMethod https://spotify.carubra.com/healthz
+Invoke-RestMethod https://ruangmusic.carubra.com/healthz
 ```
 
 Health menampilkan `queueMode: application` dan `rooms: true`. Password admin, Client ID, kunci enkripsi, WAHA key, dan integration token berada pada `.env` (diabaikan Git). Hapus `WHATSAPP_GROUP_ID` dan `WHATSAPP_GROUP_IDS` saat beralih ke pairing. Saat development memakai session WAHA yang sama, masukkan grup uji development ke `WHATSAPP_BLOCKED_GROUP_IDS` produksi dan set `REQUIRE_WHATSAPP_GROUP_BLOCKLIST=true`.
@@ -116,9 +116,9 @@ docker compose ps
 
 Deploy perintah ini tidak mengganti container/volume produksi. Jangan memakai volume produksi atau menjalankan `docker compose down -v`. Perubahan branch development baru masuk produksi melalui proses merge yang disengaja. Image ini tetap memakai build production untuk hasil uji yang konsisten; kode baru tersedia setelah build ulang.
 
-Domain development: `https://dev-spotify.carubra.com`.
-Spotify callback: `https://dev-spotify.carubra.com/auth/spotify/callback`.
-Tambahkan Published application route pada Cloudflare Tunnel carubra untuk hostname `dev-spotify.carubra.com` dengan service HTTP `http://dev-spotify-player:3210`.
+Domain development: `https://dev-ruangmusic.carubra.com`.
+Spotify callback: `https://dev-ruangmusic.carubra.com/auth/spotify/callback`.
+Tambahkan Published application route pada Cloudflare Tunnel carubra untuk hostname `dev-ruangmusic.carubra.com` dengan service HTTP `http://dev-spotify-player:3210`.
 Container development terhubung ke `carubra-network` untuk ingress tunnel; volume/database tetap terpisah. Port localhost 3211 tetap tersedia untuk health check. Login/operator memakai domain HTTPS karena cookie Secure mengikuti APP_ORIGIN.
 
 ### Integrasi development
