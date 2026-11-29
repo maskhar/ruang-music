@@ -623,7 +623,7 @@ export function createApp(config: Config, provided?: Store, services: {
   server.on('upgrade', (req, socket, head) => {
     const origin = req.headers.origin;
     const token = (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('carubra_session='))?.slice('carubra_session='.length) || '';
-    if (!req.url?.startsWith('/ws')) { socket.destroy(); return; }
+    if (!req.url?.startsWith('/ws') && !req.url?.startsWith('/tv/ws')) { socket.destroy(); return; }
     const url = new URL(req.url,config.origin);
     if(url.pathname==='/tv/ws'){
       const viewToken=url.searchParams.get('token')||'';
