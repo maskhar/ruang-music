@@ -5,6 +5,7 @@ const fs = require('node:fs');
 
 const WORKFLOW_ID = 'xanTFAOSvArYVB9E';
 const BACKEND_URL = 'http://dev-spotify-player:3210/api/integrations/whatsapp';
+const WAHA_SESSION = 'carubra_dev';
 
 function parserCode() {
   return `const event = $json.body ?? $json;
@@ -12,7 +13,7 @@ const payload = event.payload ?? {};
 const group = String(payload.from ?? '');
 const sender = String(payload.participant ?? '');
 const command = String(payload.body ?? '').trim();
-if (event.session !== 'carubra' || event.event !== 'message' ||
+if (event.session !== '${WAHA_SESSION}' || event.event !== 'message' ||
     payload.fromMe === true || payload.hasMedia === true ||
     !/^\\d+@g\\.us$/.test(group) ||
     !/^\\d+@(?:c\\.us|s\\.whatsapp\\.net|lid)$/.test(sender) ||
@@ -57,10 +58,11 @@ function prepare(current) {
   const reply = getNode('Reply WhatsApp');
   assert.ok(trigger.webhookId, 'Existing WAHA webhook must be preserved');
   assert.equal(request.parameters.url, BACKEND_URL, 'Workflow is not pointed at development backend');
-  assert.match(reply.parameters.jsonBody, /session:["']carubra["']/);
+  assert.ok(reply.parameters.jsonBody.includes('session:'), 'WAHA reply session must be configured');
   assert.equal(request.retryOnFail, false);
   parser.parameters.jsCode = parserCode();
   formatter.parameters.jsCode = formatterCode();
+  reply.parameters.jsonBody = `={{ JSON.stringify({session:'${WAHA_SESSION}',chatId:$json.chatId,text:$json.reply,reply_to:$json.messageId,linkPreview:false}) }}`;
   return {
     name: current.name,
     nodes,
@@ -83,7 +85,7 @@ async function main() {
   }
   const health = await fetch('http://dev-spotify-player:3210/healthz', { signal: AbortSignal.timeout(5000) });
   assert.equal(health.ok && (await health.json()).rooms, true, 'Development room backend is unavailable');
-  const backup = `/tmp/${WORKFLOW_ID}-before-room-routing.json`;
+  const backup = `/tmp/${WORKFLOW_ID}-before-room-routing-${Date.now()}.json`;
   fs.writeFileSync(backup, JSON.stringify(before), { flag: 'wx', mode: 0o600 });
   const latest = await api(`/workflows/${WORKFLOW_ID}`);
   assert.equal(latest.versionId, before.versionId, 'Workflow changed during preparation');
@@ -94,6 +96,7 @@ async function main() {
     assert.equal(saved.active, true);
     assert.equal(saved.nodes.find((node) => node.name === 'WAHA Trigger').webhookId, triggerBefore.webhookId);
     assert.equal(saved.nodes.find((node) => node.name === 'Validasi grup dan peminta').parameters.jsCode, parserCode());
+    assert.ok(saved.nodes.find((node) => node.name === 'Reply WhatsApp').parameters.jsonBody.includes(WAHA_SESSION));
     console.log(`Development adapter updated: ${WORKFLOW_ID}. Backup: ${backup}`);
   } catch (error) {
     await api(`/workflows/${WORKFLOW_ID}`, 'PUT', {
@@ -108,7 +111,7 @@ async function main() {
   }
 }
 
-module.exports = { parserCode, formatterCode, prepare };
+module.exports = { parserCode, formatterCode, prepare, WAHA_SESSION };
 if (require.main === module) main().catch((error) => {
   console.error(`Development adapter update failed: ${error.message}`);
   process.exitCode = 1;

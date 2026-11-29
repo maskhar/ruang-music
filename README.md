@@ -110,7 +110,7 @@ Produksi tetap pada `I:\website-devops\spotify-player`, branch `main`.
 
 Development memakai container/image `dev-spotify-player`, port `http://127.0.0.1:3211`, volume `dev-spotify-player_dev-player-data`, dan jaringan Compose tersendiri. Database dimulai kosong; token Spotify, data request, dan konfigurasi WAHA produksi tidak disalin. Password operator awal sama dengan produksi agar operator dapat login; `.env`, kunci enkripsi, dan integration token development terpisah.
 
-Spotify Client ID dan WAHA dibaca dari `.env` development. Gunakan akun Premium pengujian karena playback mengikuti akun Spotify di semua perangkat. Tambahkan akun pengujian ke Spotify Developer App sesuai izin aplikasi. WAHA menggunakan session `carubra` dan grup pengujian yang didaftarkan di `.env` development.
+Spotify Client ID dan WAHA dibaca dari `.env` development. Gunakan akun Premium pengujian karena playback mengikuti akun Spotify di semua perangkat. Tambahkan akun pengujian ke Spotify Developer App sesuai izin aplikasi. WAHA production memakai session `carubra`; development memakai session terpisah `carubra_dev` dan grup pengujian yang didaftarkan di `.env` development.
 
 Jalankan build/deploy development hanya dari worktree development:
 
@@ -129,9 +129,9 @@ Container development terhubung ke `carubra-network` untuk ingress tunnel; volum
 
 ### Integrasi development
 
-Compose membaca `SPOTIFY_CLIENT_ID`, `WAHA_URL`, `WAHA_API_KEY`, dan `WAHA_SESSION` dari `.env` worktree development. `WHATSAPP_GROUP_IDS` hanya dipakai untuk binding Ruang utama saat database identitas pertama kali dibuat. Development mewajibkan `WHATSAPP_BLOCKED_GROUP_IDS` berisi ID grup produksi yang dilayani oleh session WAHA bersama. Setelah mengubah `.env`, jalankan `docker compose up -d --force-recreate` dari worktree development.
+Compose membaca `SPOTIFY_CLIENT_ID`, `WAHA_URL`, `WAHA_API_KEY`, dan `WAHA_SESSION=carubra_dev` dari `.env` worktree development. `WHATSAPP_GROUP_IDS` hanya dipakai untuk binding Ruang utama saat database identitas pertama kali dibuat. `WHATSAPP_BLOCKED_GROUP_IDS` tetap memblokir grup produksi sebagai perlindungan tambahan. Setelah mengubah `.env`, jalankan `docker compose up -d --force-recreate` dari worktree development.
 
-Workflow n8n development: `xanTFAOSvArYVB9E` (Ruang Musik · DEVELOPMENT), aktif. Session WAHA `carubra` digunakan bersama dengan filter grup pengujian terpisah; webhook lama dipertahankan. Credential API development terpisah dari produksi. Registrasi webhook memulai ulang session WAHA; lakukan perubahan berikutnya pada waktu yang sesuai. Script provisioning `scripts/n8n/setup-development.cjs` hanya untuk pembuatan pertama, bukan dijalankan ulang pada workflow yang sudah tersedia.
+Workflow n8n development: `xanTFAOSvArYVB9E` (Ruang Musik · DEVELOPMENT), aktif dan memakai session `carubra_dev`; workflow production tetap memakai `carubra`. Pertahankan webhook yang sudah terdaftar pada masing-masing session. Credential API development terpisah dari produksi. Registrasi webhook dapat memulai ulang session WAHA. Script provisioning `scripts/n8n/setup-development.cjs` hanya untuk pembuatan pertama, bukan dijalankan ulang pada workflow yang sudah tersedia.
 
 ### Multi-ruang
 

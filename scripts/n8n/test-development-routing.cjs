@@ -1,8 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parserCode, formatterCode, prepare } = require('./update-development-routing.cjs');
+const { parserCode, formatterCode, prepare, WAHA_SESSION } = require('./update-development-routing.cjs');
 
-function parse(payload, session = 'carubra') {
+function parse(payload, session = WAHA_SESSION) {
   return new Function('$json', parserCode())({event: 'message', session, payload});
 }
 function format(httpResponse, command) {
@@ -12,10 +12,11 @@ function format(httpResponse, command) {
 test('development parser passes valid group and session for backend room routing', () => {
   const payload = {from: '123456789@g.us', participant: '628123@c.us', id: 'message-1', body: '/play lagu'};
   assert.deepEqual(parse(payload), [{json: {
-    session: 'carubra', groupId: payload.from, senderId: payload.participant,
+    session: WAHA_SESSION, groupId: payload.from, senderId: payload.participant,
     messageId: payload.id, text: payload.body, requester: 'Anggota WhatsApp'
   }}]);
   assert.deepEqual(parse(payload, 'unknown'), []);
+  assert.deepEqual(parse(payload, 'carubra'), [], 'production session must not enter dev workflow');
   assert.deepEqual(parse({...payload, from: '628123@c.us'}), []);
   assert.deepEqual(parse({...payload, fromMe: true}), []);
   assert.deepEqual(parse({...payload, hasMedia: true}), []);
@@ -46,5 +47,6 @@ test('prepare retains existing webhook and credentials', () => {
   assert.equal(prepared.nodes[0].webhookId, 'original');
   assert.equal(prepared.nodes[2].credentials.httpHeaderAuth.id, 'dev');
   assert.equal(prepared.nodes[4].credentials.wahaApi.id, 'waha');
+  assert.ok(prepared.nodes[4].parameters.jsonBody.includes(WAHA_SESSION));
   assert.equal(nodes[1].parameters.jsCode, 'old');
 });
