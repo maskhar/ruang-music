@@ -4,7 +4,7 @@ Browser player Spotify dengan antrean request bersama. Semua request WhatsApp/we
 
 ## Alur aktif
 
-1. `/play judul artis`, URL track, album, atau playlist masuk antrean aplikasi.
+1. `/play judul artis` atau URL track memasukkan tepat satu lagu ke antrean aplikasi. Album dan playlist sementara ditolak.
 2. Server menyimpan track, identitas peminta, ID grup/pesan asal, dan urutan FIFO dalam SQLite.
 3. Jika player aktif dan kosong, request pertama mulai otomatis. Request baru tidak mengganti lagu berjalan.
 4. Ketika SDK melaporkan lagu selesai, server menjeda continuation Spotify lalu mengirim satu request berikutnya.
@@ -28,9 +28,7 @@ Workflow utama `mMKGZXtIS2uvso8W` kini menjadi adapter WAHA ke `POST /api/integr
 |---|---|
 | `/play judul artis` | Cari hasil track pertama, simpan request, tampilkan judul/artis/tautan |
 | `/play URL_TRACK` | Gunakan ID track persis |
-| `/play URL_ALBUM` | Masukkan track album sesuai urutan |
-| `/playlist URL` atau `/play URL_PLAYLIST` | Urai playlist menjadi track, masukkan antrean; tidak mengganti playback langsung |
-| `/play playlist galau` | Pilih playlist relevan pertama Spotify, lalu baca track-nya |
+| `/play URL_ALBUM`, `/play URL_PLAYLIST`, `/playlist ...` | Ditolak sementara; satu request hanya untuk satu lagu |
 | `/play` atau `/resume` | Lanjutkan request aktif atau mulai request pertama |
 | `/queue`, `/antrean`, `/antrian` | Request aktif dan maksimal 10 request menunggu |
 | `/clearqueue` | Batalkan seluruh request menunggu; lagu aktif tetap berjalan |
@@ -43,9 +41,9 @@ Workflow utama `mMKGZXtIS2uvso8W` kini menjadi adapter WAHA ke `POST /api/integr
 | `/recent`, `/riwayat` | Riwayat request |
 | `/help` | Panduan |
 
-`/prev` dan asisten instruksi bebas `/spotify` lama tidak diteruskan; gunakan `/help`. Maksimal 200 track per album/playlist dan 500 request menunggu. Lagu sama boleh diminta beberapa kali sebagai request terpisah.
+`/prev` dan asisten instruksi bebas `/spotify` lama tidak diteruskan; gunakan `/help`. Maksimal 500 request menunggu. Lagu sama boleh diminta beberapa kali sebagai request terpisah.
 
-Playlist personal/playlist buatan Spotify bisa menghasilkan metadata 404 atau daftar track 403. Konsep antrean memerlukan daftar track; request ditolak dengan penjelasan tanpa mengganti lagu, tanpa fallback `context_uri`. Akses playlist yang tidak tersedia tidak dapat diatasi hanya dengan URL. Gunakan track, album, atau playlist yang dapat dibaca oleh aplikasi Spotify.
+URL/URI album atau playlist dan pencarian playlist ditolak sebelum memanggil Spotify. Gunakan URL track atau judul lagu dan artis; request lain dan antrean yang sudah ada tidak diubah.
 
 ## Player dan akun
 
