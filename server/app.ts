@@ -19,6 +19,28 @@ import { getWahaGroupParticipants, getWahaJoinInfo, getWahaParticipantAlias, inv
 import { equal, hash, secret } from './crypto.ts';
 import { AppError, type SongRequest } from './types.ts';
 import type { Config } from './config.ts';
+function safeLogoDimensions(mime:string,bytes:Buffer){
+  let width=0,height=0;
+  if(mime==='png'&&bytes.length>=24&&bytes.toString('ascii',12,16)==='IHDR'){width=bytes.readUInt32BE(16);height=bytes.readUInt32BE(20);}
+  else if(mime==='jpeg'&&bytes.length>=4){
+    let offset=2;
+    while(offset+4<=bytes.length){
+      if(bytes[offset]!==0xff)break;
+      const marker=bytes[offset+1];offset+=2;
+      if(marker===0xd8||marker===0xd9||marker===0x01||(marker>=0xd0&&marker<=0xd7))continue;
+      const length=bytes.readUInt16BE(offset);
+      if(length<2||offset+length>bytes.length)break;
+      if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){height=bytes.readUInt16BE(offset+3);width=bytes.readUInt16BE(offset+5);break;}
+      offset+=length;
+    }
+  }else if(mime==='webp'&&bytes.length>=25){
+    const chunk=bytes.toString('ascii',12,16);
+    if(chunk==='VP8X'&&bytes.length>=30){width=1+bytes.readUIntLE(24,3);height=1+bytes.readUIntLE(27,3);}
+    else if(chunk==='VP8 '&&bytes.length>=30&&bytes.toString('hex',23,26)==='9d012a'){width=bytes.readUInt16LE(26)&0x3fff;height=bytes.readUInt16LE(28)&0x3fff;}
+    else if(chunk==='VP8L'&&bytes[20]===0x2f&&bytes.length>=25){const bits=bytes.readUInt32LE(21);width=(bits&0x3fff)+1;height=((bits>>>14)&0x3fff)+1;}
+  }
+  return width>0&&height>0&&width<=4096&&height<=4096&&width*height<=4_000_000;
+}
 export function createApp(config: Config, provided?: Store, services: {
   verifyPairingMessage?: (message: IncomingMessage) => Promise<boolean>;
   getJoinInfo?: (code: string) => Promise<WahaJoinInfo>;
@@ -86,9 +108,11 @@ export function createApp(config: Config, provided?: Store, services: {
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", 'https://sdk.scdn.co'], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'https://i.scdn.co', 'https://mosaic.scdn.co', 'https://image-cdn-ak.spotifycdn.com', 'https://image-cdn-fa.spotifycdn.com'], connectSrc: ["'self'", 'https://*.spotify.com', 'https://*.scdn.co', 'wss://*.spotify.com'], frameSrc: ['https://sdk.scdn.co', 'https://*.spotify.com'], mediaSrc: ["'self'", 'blob:', 'https://*.scdn.co', 'https://*.spotifycdn.com'], upgradeInsecureRequests: config.cookieSecure ? [] : null } }, crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, strictTransportSecurity: config.cookieSecure ? undefined : false }));
   const standardJson = express.json({limit:'16kb'});
   const controlsJson = express.json({limit:'48kb'});
+  const tvBrandJson = express.json({limit:'480kb'});
   app.use((req,res,next) => {
     const largerPayload = req.method === 'PUT' && /^\/api\/rooms\/[^/]+\/whatsapp\/controls\/?$/i.test(req.path);
-    (largerPayload ? controlsJson : standardJson)(req,res,next);
+    const brandPayload = req.method === 'PUT' && /^\/api\/rooms\/[^/]+\/tv\/brand\/?$/i.test(req.path);
+    (brandPayload ? tvBrandJson : largerPayload ? controlsJson : standardJson)(req,res,next);
   },cookieParser());
   app.get('/healthz', (_req, res) => res.json({ ok: true, queueMode: 'application', rooms: true }));
   app.use('/tv',(_req,res,next)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});next();});
@@ -124,6 +148,31 @@ export function createApp(config: Config, provided?: Store, services: {
     const roomId=String(req.params.id);
     identity.revokeTvView(userFor(req),roomId);
     for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV dicabut');tvClients.delete(socket);}
+    res.json({ok:true});
+  });
+  app.get('/api/rooms/:id/tv/brand',auth,(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,['owner']);
+    const brand=identity.tvBrand(id);if(!brand)throw new AppError('Ruang tidak ditemukan.',404);
+    res.json({name:brand.name,logo:brand.logo});
+  });
+  app.put('/api/rooms/:id/tv/brand',auth,(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,['owner']);
+    const body=z.object({name:z.string().trim().max(80).regex(/^[^\r\n]*$/),logo:z.string().max(450000).nullable()}).strict().parse(req.body);
+    if(body.name.length===1)throw new AppError('Nama tampilan minimal 2 karakter atau kosong.',400);
+    let logo=body.logo;
+    if(logo){
+      const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(logo);
+      if(!match)throw new AppError('Logo harus berupa PNG, JPG, atau WebP.',400);
+      const bytes=Buffer.from(match[2],'base64');
+      const valid=bytes.length>0&&bytes.length<=320*1024&&bytes.toString('base64')===match[2]&&safeLogoDimensions(match[1],bytes)&&(
+        match[1]==='png'&&bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) ||
+        match[1]==='jpeg'&&bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex')) ||
+        match[1]==='webp'&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP');
+      if(!valid)throw new AppError('Logo tidak valid atau melebihi 320 KB.',400);
+    }
+    identity.updateTvBrand(userFor(req),id,body.name||null,logo);
+    const rt=runtime(id);
+    for(const [socket,viewer] of tvClients)if(viewer.roomId===id&&socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt,viewer.token)}));
     res.json({ok:true});
   });
   app.get('/api/admin/users', auth, (req,res) => res.json({users:identity.users(userFor(req))}));
@@ -339,18 +388,28 @@ export function createApp(config: Config, provided?: Store, services: {
   });
   const publicRequest = (r: SongRequest | null) => { if (!r) return null; const { senderId: _sender, messageId: _message, groupId: _group, ...publicData } = r; return publicData; };
   const snapshot = (rt: Runtime) => ({ roomId:rt.id, current: publicRequest(rt.queue.current()), queue: rt.store.list('queued', 500).map(publicRequest), history: rt.store.list(undefined, 20).map(publicRequest), playback: rt.queue.playback, spotifyPlayback: rt.observer.state, notificationsFailed: Number((rt.store.db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status IN ('failed','uncertain')").get() as any).count), spotifyConnected: rt.spotify.connected, spotifyConfigured: !!config.clientId, whatsappConfigured: !!(config.wahaKey && config.wahaUrl), callbackUrl: config.origin + '/auth/spotify/callback', origin: config.origin });
-  const tvSnapshot=(rt:Runtime)=>{
+  const tvSnapshot=(rt:Runtime,token:string)=>{
     const state=snapshot(rt),current=state.current;
+    const brand=identity.tvRoom(token)?.roomId===rt.id?identity.tvBrand(rt.id):null;
     const active=current && current.status==='playing' && (state.playback.connected || state.spotifyPlayback.current?.uri===current.uri) ? current : null;
     const track=(item:NonNullable<typeof current>)=>({title:item.title,artist:item.artist,image:item.image,durationMs:item.durationMs,requester:/^\+?\d{8,}(?:@[^\s]+)?$/.test(item.requester.trim())?'Tamu':item.requester});
-    return {roomName:rt.name,current:active?track(active):null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,4).map(track),playback:active?{paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt}:null};
+    return {roomName:brand?.name||rt.name,roomLogo:brand?.logo?`/api/tv/${token}/logo?v=${hash(brand.logo).slice(0,12)}`:null,current:active?track(active):null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,4).map(track),playback:active?{paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt}:null};
   };
+  app.get('/api/tv/:token/logo',(req,res)=>{
+    const token=String(req.params.token);
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new AppError('Logo tidak tersedia.',404);
+    const room=identity.tvRoom(token),logo=room&&identity.tvBrand(room.roomId)?.logo;
+    if(!logo)throw new AppError('Logo tidak tersedia.',404);
+    const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(logo);
+    if(!match)throw new AppError('Logo tidak tersedia.',404);
+    res.set({'Content-Type':`image/${match[1]}`,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}).send(Buffer.from(match[2],'base64'));
+  });
   app.get('/api/tv/:token', (req,res)=>{
     const token=String(req.params.token);
     if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new AppError('Tampilan TV tidak tersedia.',404);
     const room=identity.tvRoom(token);
     if(!room)throw new AppError('Tampilan TV tidak tersedia.',404);
-    res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).json(tvSnapshot(runtime(room.roomId)));
+    res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).json(tvSnapshot(runtime(room.roomId),token));
   });
   const broadcast = (rt: Runtime) => {
     if (retiringRooms.has(rt.id) || !runtimes.has(rt.id)) return;
@@ -358,7 +417,7 @@ export function createApp(config: Config, provided?: Store, services: {
       client.socket.readyState === WebSocket.OPEN && validClient(client.token,rt.id));
     if(roomClients.length){const message=JSON.stringify({type:'snapshot',data:snapshot(rt)});for(const client of roomClients)client.socket.send(message);}
     const viewers=[...tvClients].filter(([socket,view])=>socket.readyState===WebSocket.OPEN&&view.roomId===rt.id);
-    if(viewers.length){const message=JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt)});for(const [socket,view] of viewers){if(identity.tvRoom(view.token)?.roomId===rt.id)socket.send(message);else{socket.close(1008,'Tautan TV dicabut');tvClients.delete(socket);}}}
+    if(viewers.length){for(const [socket,view] of viewers){if(identity.tvRoom(view.token)?.roomId===rt.id)socket.send(JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt,view.token)}));else{socket.close(1008,'Tautan TV dicabut');tvClients.delete(socket);}}}
   };
   queue.on('change', () => broadcast(initial));
   observer.on('change', () => {
@@ -630,7 +689,7 @@ export function createApp(config: Config, provided?: Store, services: {
       const room=/^[A-Za-z0-9_-]{43}$/.test(viewToken)?identity.tvRoom(viewToken):null;
       if(!room || (origin!==config.origin && !(process.env.NODE_ENV!=='production'&&origin==='http://127.0.0.1:5173'))){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
       const rt=runtime(room.roomId);
-      wss.handleUpgrade(req,socket,head,ws=>{tvClients.set(ws,{token:viewToken,roomId:room.roomId});ws.send(JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt)}));ws.on('message',()=>ws.close(1008,'TV hanya-baca'));ws.on('close',()=>tvClients.delete(ws));ws.on('error',()=>ws.terminate());});
+      wss.handleUpgrade(req,socket,head,ws=>{tvClients.set(ws,{token:viewToken,roomId:room.roomId});ws.send(JSON.stringify({type:'tv_snapshot',data:tvSnapshot(rt,viewToken)}));ws.on('message',()=>ws.close(1008,'TV hanya-baca'));ws.on('close',()=>tvClients.delete(ws));ws.on('error',()=>ws.terminate());});
       return;
     }
     const roomId = url.searchParams.get('roomId') || 'default';

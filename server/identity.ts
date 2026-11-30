@@ -40,6 +40,8 @@ export class Identity {
       CREATE INDEX IF NOT EXISTS room_groups_room ON room_groups(room_id);`);
     const roomColumns = this.db.prepare('PRAGMA table_info(rooms)').all() as {name:string}[];
     if (!roomColumns.some(column => column.name === 'deleted_at')) this.db.exec('ALTER TABLE rooms ADD COLUMN deleted_at INTEGER');
+    if (!roomColumns.some(column => column.name === 'tv_name')) this.db.exec('ALTER TABLE rooms ADD COLUMN tv_name TEXT');
+    if (!roomColumns.some(column => column.name === 'tv_logo')) this.db.exec('ALTER TABLE rooms ADD COLUMN tv_logo TEXT');
     const userColumns = this.db.prepare('PRAGMA table_info(users)').all() as {name:string}[];
     if (!userColumns.some(column => column.name === 'disabled_at')) this.db.exec('ALTER TABLE users ADD COLUMN disabled_at INTEGER');
     if (!(this.db.prepare('SELECT 1 FROM users LIMIT 1').get())) {
@@ -76,6 +78,8 @@ export class Identity {
   logout(token: string) { this.db.prepare('DELETE FROM sessions WHERE hash=?').run(hash(token)); }
   createTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);const token=secret();this.transaction(()=>{this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);this.db.prepare('INSERT INTO tv_views VALUES(?,?,?)').run(hash(token),roomId,Date.now());});return token;}
   revokeTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);}
+  tvBrand(roomId:string){return this.db.prepare('SELECT COALESCE(tv_name,name) name,tv_logo logo FROM rooms WHERE id=? AND deleted_at IS NULL').get(roomId) as {name:string;logo:string|null}|undefined;}
+  updateTvBrand(actor:User,roomId:string,name:string|null,logo:string|null){this.require(actor,roomId,['owner']);this.db.prepare('UPDATE rooms SET tv_name=?,tv_logo=? WHERE id=?').run(name,logo,roomId);}
   tvRoom(token:string){if(!token||token.length>100)return null;const row=this.db.prepare('SELECT v.room_id roomId,r.name roomName FROM tv_views v JOIN rooms r ON r.id=v.room_id WHERE v.token_hash=? AND r.deleted_at IS NULL').get(hash(token)) as {roomId:string;roomName:string}|undefined;return row||null;}
   private requireAdmin(actor: User) { if (!actor.admin) throw new AppError('Hanya admin sistem yang dapat mengelola pengguna.',403); }
   users(actor: User) {
