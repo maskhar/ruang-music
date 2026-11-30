@@ -14,12 +14,39 @@ test('tampilan TV tanpa login menampilkan nama request, antrean realtime, tanpa 
   await expect(page.getByText('Nama peminta ditampilkan')).toHaveCount(0);
   await page.screenshot({path:`test-results/tv-${info.project.name}.png`,fullPage:true});
   expect(requests.every(url=>url.endsWith(`/api/tv/${token}`))).toBe(true);
-  await expect(page.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Layar penuh'})).toBeVisible();
+  await expect(page.getByRole('button')).toHaveCount(1);
   socket.send(JSON.stringify({type:'tv_snapshot',data:{roomName:'Cafe Senja',current:null,queue:[],playback:null}}));
   await expect(page.getByRole('heading',{name:'Hari ini, dengar apa?'})).toBeVisible();
   await expect(page.getByText('Belum ada request berikutnya.')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   if(info.project.name==='desktop')expect(await page.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight)).toBe(true);
+});
+
+test('fullscreen button enters/exits and announces unsupported browser state',async({page})=>{
+  await page.route(`**/api/tv/${token}`,route=>route.fulfill({json:{roomName:'Cafe Senja',current:null,queue:[],playback:null}}));
+  await page.routeWebSocket('**/tv/ws**',ws=>ws.send(JSON.stringify({type:'tv_snapshot',data:{roomName:'Cafe Senja',current:null,queue:[],playback:null}})));
+  await page.goto(`/tv/${token}`);
+  const button=page.getByRole('button',{name:'Layar penuh'});
+  await page.evaluate(()=>{
+    const screen=document.querySelector('.tv-screen') as HTMLElement;
+    Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null});
+    Object.defineProperty(screen,'requestFullscreen',{configurable:true,value:async()=>{
+      Object.defineProperty(document,'fullscreenElement',{configurable:true,value:screen});
+      document.dispatchEvent(new Event('fullscreenchange'));
+    }});
+    Object.defineProperty(document,'exitFullscreen',{configurable:true,value:async()=>{
+      Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null});
+      document.dispatchEvent(new Event('fullscreenchange'));
+    }});
+  });
+  await button.click();
+  await expect(page.getByRole('button',{name:'Keluar layar penuh'})).toBeVisible();
+  await page.getByRole('button',{name:'Keluar layar penuh'}).click();
+  await expect(page.getByRole('button',{name:'Layar penuh'})).toBeVisible();
+  await page.evaluate(()=>Object.defineProperty(document.querySelector('.tv-screen'),'requestFullscreen',{configurable:true,value:async()=>{throw new Error('Fullscreen denied');}}));
+  await button.click();
+  await expect(page.getByRole('alert')).toContainText('Browser tidak mengizinkan layar penuh');
 });
 
 test('TV fits varied desktop sizes and resizes without clipping main panels',async({page},info)=>{
