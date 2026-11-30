@@ -1,0 +1,5 @@
+.player-readiness{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 12px}
+.player-readiness span{display:inline-flex;align-items:center;gap:5px;padding:6px 8px;border:1px solid #464439;border-radius:6px;color:#ded4b9;background:#2c2a21;font-size:10px;line-height:1.35}
+.player-readiness span.ready{border-color:#435437;color:#d8efad;background:#293321}
+.player-readiness svg{flex:none}
+@media(max-width:560px){.player-readiness span{font-size:10px}}
