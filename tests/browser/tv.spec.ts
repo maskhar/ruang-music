@@ -11,6 +11,7 @@ test('tampilan TV tanpa login menampilkan nama request, antrean realtime, tanpa 
   await expect(page.getByRole('heading',{name:'Marah'})).toBeVisible();
   await expect(page.getByRole('region',{name:'Lagu sedang diputar'}).getByText('Diminta oleh Rina Wijaya')).toBeVisible();
   await expect(page.getByText('Merah')).toBeVisible();
+  await expect(page.getByText('Nama peminta ditampilkan')).toHaveCount(0);
   await page.screenshot({path:`test-results/tv-${info.project.name}.png`,fullPage:true});
   expect(requests.every(url=>url.endsWith(`/api/tv/${token}`))).toBe(true);
   await expect(page.getByRole('button')).toHaveCount(0);
@@ -19,4 +20,26 @@ test('tampilan TV tanpa login menampilkan nama request, antrean realtime, tanpa 
   await expect(page.getByText('Belum ada request berikutnya.')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   if(info.project.name==='desktop')expect(await page.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight)).toBe(true);
+});
+
+test('TV fits varied desktop sizes and resizes without clipping main panels',async({page},info)=>{
+  test.skip(info.project.name!=='desktop','Desktop viewport sizing test');
+  const track={title:'Judul yang cukup panjang untuk membungkus dua baris',artist:'Penyanyi dan teman-temannya',image:'',requester:'Rina Wijaya',durationMs:180000};
+  await page.route(`**/api/tv/${token}`,route=>route.fulfill({json:{roomName:'Cafe Senja',current:track,queue:Array.from({length:4},()=>track),queueCount:4,playback:{paused:false,positionMs:30000,durationMs:180000,updatedAt:Date.now()}}}));
+  await page.routeWebSocket('**/tv/ws**',ws=>ws.send(JSON.stringify({type:'tv_snapshot',data:{roomName:'Cafe Senja',current:track,queue:Array.from({length:4},()=>track),queueCount:4,playback:{paused:false,positionMs:30000,durationMs:180000,updatedAt:Date.now()}}})));
+  for(const {width,height} of [{width:1579,height:893},{width:1366,height:768},{width:1280,height:720},{width:1152,height:600},{width:1920,height:1080}]){
+    await page.setViewportSize({width,height});
+    await page.goto(`/tv/${token}`);
+    await expect(page.getByRole('heading',{name:track.title})).toBeVisible();
+    const dimensions=await page.evaluate(()=>{
+      const screen=document.querySelector('.tv-screen')!.getBoundingClientRect();
+      const queue=document.querySelector('.tv-queue')!.getBoundingClientRect();
+      const art=document.querySelector('.tv-art')!.getBoundingClientRect();
+      const footer=document.querySelector('.tv-footer')!.getBoundingClientRect();
+      return {documentWidth:document.documentElement.scrollWidth,documentHeight:document.documentElement.scrollHeight,screenBottom:screen.bottom,queueBottom:queue.bottom,artBottom:art.bottom,footerBottom:footer.bottom};
+    });
+    expect(dimensions.documentWidth).toBeLessThanOrEqual(width);
+    expect(dimensions.documentHeight).toBeLessThanOrEqual(height);
+    expect(Math.max(dimensions.screenBottom,dimensions.queueBottom,dimensions.artBottom,dimensions.footerBottom)).toBeLessThanOrEqual(height+1);
+  }
 });
