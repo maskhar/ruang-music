@@ -28,7 +28,7 @@ export function TvBrandSettings({roomId,roomName}:{roomId:string;roomName:string
     <h3 id="tv-brand-title">Identitas layar TV</h3>
     <p>Nama dan logo ini hanya tampil di TV. Nama ruang di dashboard tetap sama.</p>
     <div className="tv-brand-preview" aria-label="Pratinjau header TV">
-      <span className="tv-brand-preview-mark">{logo?<img src={logo} alt="Pratinjau logo ruang"/>:<AudioLines size={23} aria-hidden="true"/>}</span>
+      <span className={`tv-brand-preview-mark ${logo?'has-image':''}`}>{logo?<img src={logo} alt="Pratinjau logo ruang"/>:<AudioLines size={23} aria-hidden="true"/>}</span>
       <span><strong>{name.trim()||roomName}</strong><small>Powered by Ruang Musik</small></span>
       <span className="tv-brand-preview-live">LIVE</span>
     </div>
