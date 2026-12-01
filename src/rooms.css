@@ -10,7 +10,7 @@
 @media(max-width:680px){.settings-page-content .setup-steps{grid-template-columns:1fr}.settings-page-header{align-items:flex-start;flex-direction:column;gap:12px}.settings-page-content .room-settings-overview{grid-template-columns:1fr;gap:6px}.settings-page-content .room-settings-overview span{min-height:36px}.settings-page-content .room-settings-heading span{flex-basis:100%}}
 @media(max-width:1150px){.settings-page-content{left:190px;padding:28px}}
 @media(max-width:850px){.settings-page-content{left:76px;padding:24px}}
-@media(max-width:580px){.settings-page-content{left:0;top:64px;bottom:88px;padding:20px 17px 30px;border-left:0}.settings-page-header{align-items:flex-start;flex-direction:column;gap:14px}.settings-page-header h1{font-size:27px}.room-settings-overview{grid-template-columns:1fr;gap:6px}.room-settings-overview span{padding:9px 11px}.room-settings-heading span{flex-basis:100%}}
+@media(max-width:560px){.settings-page-content{left:0;top:64px;bottom:88px;padding:20px 17px 30px;border-left:0}.settings-page-header{align-items:flex-start;flex-direction:column;gap:14px}.settings-page-header h1{font-size:27px}.room-settings-overview{grid-template-columns:1fr;gap:6px}.room-settings-overview span{padding:9px 11px}.room-settings-heading span{flex-basis:100%}}
 .room-admin-panel h3{font-size:16px;color:#eef3df}
 .room-admin-panel form{display:grid;gap:10px}
 .room-admin-panel label{font-size:13px;color:#d9dfd0}
