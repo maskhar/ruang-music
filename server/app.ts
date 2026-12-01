@@ -213,6 +213,32 @@ export function createApp(config: Config, provided?: Store, services: {
     identity.setUserRoom(userFor(req),String(req.params.id),String(req.params.roomId),body.role);res.json({ok:true});
   });
   app.post('/api/rooms', auth, (req, res) => { const name = z.string().trim().min(2).max(80).regex(/^[^\r\n]+$/).parse(req.body.name); const id = identity.createRoom(userFor(req),name); res.status(201).json({id,name}); });
+  app.get('/api/rooms/:id/autoplay',auth,(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,controllers);const rt=runtime(id);
+    const saved=rt.store.get<{enabled:boolean;paused:boolean;shuffle:boolean;tracks:import('./types.ts').Track[];cursor:number}>('autoplay');
+    res.json({enabled:saved?.enabled||false,paused:saved?.paused||false,shuffle:saved?.shuffle||false,tracks:saved?.tracks||[]});
+  });
+  app.put('/api/rooms/:id/autoplay',auth,async(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,controllers);const rt=runtime(id);
+    const body=z.object({enabled:z.boolean(),shuffle:z.boolean(),tracks:z.array(z.string().trim().min(1).max(512)).max(100)}).strict().parse(req.body);
+    if(body.enabled&&!body.tracks.length)throw new AppError('Tambahkan minimal satu lagu sebelum mengaktifkan Musik Otomatis.',400);
+    const tracks=await rt.spotify.resolveTrackReferences(body.tracks);
+    identity.require(userFor(req),id,controllers);requireActiveRoom(id);
+    const saved=await rt.queue.run(async()=>{
+      identity.require(userFor(req),id,controllers);requireActiveRoom(id);
+      const previous=rt.store.get<{enabled:boolean;paused:boolean;shuffle:boolean;tracks:import('./types.ts').Track[];cursor:number}>('autoplay');
+      const config={enabled:body.enabled,paused:body.enabled && (previous?.paused||false),shuffle:body.shuffle,tracks,cursor:Math.max(0,Math.min(previous?.cursor||0,Math.max(0,tracks.length-1)))};
+      rt.store.set('autoplay',config);
+      return config;
+    });
+    await rt.queue.refreshAutoplay();
+    res.json({enabled:saved.enabled,paused:saved.paused,shuffle:saved.shuffle,tracks:saved.tracks});
+  });
+  app.post('/api/rooms/:id/autoplay/resume',auth,async(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,controllers);const rt=runtime(id);
+    await rt.queue.setAutoplayPaused(false);
+    res.json({ok:true,paused:false});
+  });
   app.delete('/api/rooms/:id', auth, async (req,res) => {
     const user = userFor(req), id = String(req.params.id);
     identity.require(user,id,['owner']);
@@ -407,12 +433,12 @@ export function createApp(config: Config, provided?: Store, services: {
     res.json({ok:true});
   });
   const publicRequest = (r: SongRequest | null) => { if (!r) return null; const { senderId: _sender, messageId: _message, groupId: _group, ...publicData } = r; return publicData; };
-  const snapshot = (rt: Runtime) => ({ roomId:rt.id, current: publicRequest(rt.queue.current()), queue: rt.store.list('queued', 500).map(publicRequest), history: rt.store.list(undefined, 20).map(publicRequest), playback: rt.queue.playback, spotifyPlayback: rt.observer.state, notificationsFailed: Number((rt.store.db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status IN ('failed','uncertain')").get() as any).count), spotifyConnected: rt.spotify.connected, spotifyConfigured: !!config.clientId, whatsappConfigured: !!(config.wahaKey && config.wahaUrl), callbackUrl: config.origin + '/auth/spotify/callback', origin: config.origin });
+  const snapshot = (rt: Runtime) => ({ roomId:rt.id, current: publicRequest(rt.queue.current()), autoplayCurrent:rt.queue.autoplayTrack(), queue: rt.store.list('queued', 500).map(publicRequest), history: rt.store.list(undefined, 20).map(publicRequest), playback: rt.queue.playback, spotifyPlayback: rt.observer.state, notificationsFailed: Number((rt.store.db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE status IN ('failed','uncertain')").get() as any).count), spotifyConnected: rt.spotify.connected, spotifyConfigured: !!config.clientId, whatsappConfigured: !!(config.wahaKey && config.wahaUrl), callbackUrl: config.origin + '/auth/spotify/callback', origin: config.origin });
   const tvSnapshot=(rt:Runtime,token:string)=>{
     const state=snapshot(rt),current=state.current;
     const brand=identity.tvRoom(token)?.roomId===rt.id?identity.tvBrand(rt.id):null;
-    const active=current && current.status==='playing' && (state.playback.connected || state.spotifyPlayback.current?.uri===current.uri) ? current : null;
-    const track=(item:NonNullable<typeof current>)=>({title:item.title,artist:item.artist,image:item.image,durationMs:item.durationMs,requester:/^\+?\d{8,}(?:@[^\s]+)?$/.test(item.requester.trim())?'Tamu':item.requester});
+    const active=current && current.status==='playing' && (state.playback.connected || state.spotifyPlayback.current?.uri===current.uri) ? current : state.autoplayCurrent && ((state.playback.connected&&!state.playback.paused)||state.spotifyPlayback.current?.uri===state.autoplayCurrent.uri) ? {...state.autoplayCurrent,requester:'Musik otomatis'} : null;
+    const track=(item:import('./types.ts').Track&{requester?:string})=>({title:item.title,artist:item.artist,image:item.image,durationMs:item.durationMs,requester:item.requester==='Musik otomatis'?'Musik otomatis':item.requester&&/^\+?\d{8,}(?:@[^\s]+)?$/.test(item.requester.trim())?'Tamu':item.requester||'Spotify'});
     return {roomName:brand?.name||rt.name,roomLogo:brand?.logo?`/api/tv/${token}/logo?v=${hash(brand.logo).slice(0,12)}`:null,current:active?track(active):null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,4).map(track),playback:active?{paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt}:null};
   };
   app.get('/api/tv/:token/logo',(req,res)=>{

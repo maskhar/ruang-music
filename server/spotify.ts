@@ -89,6 +89,21 @@ export class Spotify {
     catch { throw new AppError('Respons Spotify tidak valid. Command tidak diulang otomatis.', 502); }
   }
   async search(query: string): Promise<Track[]> { const data = await this.api('/search?type=track&limit=8&q=' + encodeURIComponent(query)); return (data.tracks?.items || []).filter(Boolean).map((t: any) => toTrack(t)); }
+  async resolveTrackReferences(inputs: string[]): Promise<Track[]> {
+    const ids = inputs.map(input => {
+      const ref = spotifyReference(input);
+      if (!ref || ref.type !== 'track') throw new AppError('Musik otomatis hanya menerima tautan atau URI track Spotify.',400);
+      return ref.id;
+    });
+    const resolved: Track[] = [];
+    for (let offset = 0; offset < ids.length; offset += 50) {
+      const group = ids.slice(offset,offset+50);
+      const result = await this.api('/tracks?ids=' + group.join(','));
+      if (!Array.isArray(result?.tracks) || result.tracks.length !== group.length || result.tracks.some((track:any,index:number) => !track || track.id !== group[index] || track.is_playable === false || track.is_local || typeof track.name !== 'string')) throw new AppError('Ada lagu Spotify yang tidak tersedia. Periksa daftar musik otomatis.',400);
+      resolved.push(...result.tracks.map((track:any) => toTrack(track)));
+    }
+    return resolved;
+  }
   async resolve(input: string): Promise<Track[]> {
     const ref = spotifyReference(input);
     if (ref && ref.type !== 'track') throw new AppError('Untuk sementara hanya request satu lagu yang diizinkan. Kirim URL track Spotify atau judul lagu dan artis.', 400);
