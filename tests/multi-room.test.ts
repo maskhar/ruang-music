@@ -27,6 +27,9 @@ test('tautan TV stabil setelah dibaca ulang; tautan lama tetap aktif sampai rota
     identity.db.prepare('UPDATE tv_views SET token_ciphertext=NULL WHERE room_id=?').run('default');
     assert.deepEqual(identity.existingTvView(reopened,'default'),{token:null,legacy:true});
     assert.equal(identity.createTvView(reopened,'default'),null);
+    identity.restoreTvView(reopened,'default',first);
+    assert.equal(identity.existingTvView(reopened,'default').token,first);
+    identity.db.prepare('UPDATE tv_views SET token_ciphertext=NULL WHERE room_id=?').run('default');
     assert.equal(identity.tvRoom(first)?.roomId,'default');
     const rotated=identity.rotateTvView(reopened,'default');
     assert.notEqual(rotated,first);
@@ -135,6 +138,8 @@ test('tautan TV read-only, membocorkan metadata tampilan saja, dapat dicabut, da
     const emptyLink=await (await request(`/api/rooms/${roomId}/tv`,'GET',undefined,admin)).json() as {url:null;legacy:boolean};assert.deepEqual(emptyLink,{url:null,legacy:false});
     const made=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);assert.equal(made.status,201);const viewUrl=new URL((await made.json() as {url:string}).url);const token=viewUrl.pathname.split('/').at(-1)!;
     assert.equal((await (await request(`/api/rooms/${roomId}/tv`,'GET',undefined,admin)).json() as {url:string}).url,viewUrl.href);
+    assert.equal((await request(`/api/rooms/${roomId}/tv/restore`,'PUT',{url:viewUrl.href},admin)).status,200);
+    assert.equal((await request(`/api/rooms/${roomId}/tv/restore`,'PUT',{url:'https://attacker.example/tv/'+token},admin)).status,400);
     const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X1ZkAAAAASUVORK5CYII=';
     const oversizedPixels=Buffer.from(png.split(',')[1],'base64');oversizedPixels.writeUInt32BE(10000,16);oversizedPixels.writeUInt32BE(10000,20);
     assert.equal((await request(`/api/rooms/${roomId}/tv/brand`,'PUT',{name:'Cafe Siang',logo:png})).status,401);

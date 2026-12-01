@@ -154,6 +154,16 @@ export function createApp(config: Config, provided?: Store, services: {
     for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV diganti');tvClients.delete(socket);}
     res.json({url:config.origin+'/tv/'+token});
   });
+  app.put('/api/rooms/:id/tv/restore',auth,(req,res)=>{
+    const roomId=String(req.params.id);
+    const {url}=z.object({url:z.string().url().max(2048)}).strict().parse(req.body);
+    let parsed:URL;
+    try{parsed=new URL(url);}catch{throw new AppError('URL TV tidak valid.',400);}
+    const match=/^\/tv\/([A-Za-z0-9_-]{43})\/?$/.exec(parsed.pathname);
+    if(parsed.origin!==config.origin||!match||parsed.search||parsed.hash)throw new AppError('Tempel URL TV lengkap dari ruang ini.',400);
+    identity.restoreTvView(userFor(req),roomId,match[1]);
+    res.json({url:config.origin+'/tv/'+match[1]});
+  });
   app.delete('/api/rooms/:id/tv',auth,(req,res)=>{
     const roomId=String(req.params.id);
     identity.revokeTvView(userFor(req),roomId);

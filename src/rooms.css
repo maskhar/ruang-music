@@ -14,6 +14,7 @@
 .room-admin-panel .invite-result input{font-size:12px}
 .room-admin-panel .invite-result button{justify-self:start}
 .room-admin-panel .pair-code{background:#26301e;padding:12px;border-radius:8px;color:#e8efdb}
+.tv-link-restore{display:grid;gap:10px}.tv-link-restore p{line-height:1.5}.tv-link-restore input{width:100%;min-width:0;box-sizing:border-box}.tv-link-restore button{justify-self:start}
 .room-admin-panel code{color:var(--lime)}
 .rooms-dashboard{min-height:100dvh;background:radial-gradient(ellipse at 12% 0%,rgba(132,166,68,.13),transparent 36%),#10120f;color:#eff1e9}
 .rooms-dashboard{display:grid;grid-template-columns:230px minmax(0,1fr)}

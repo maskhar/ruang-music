@@ -94,6 +94,16 @@ export class Identity {
     return this.rotateTvView(actor,roomId);
   }
   rotateTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);const token=secret();this.transaction(()=>{this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);this.db.prepare('INSERT INTO tv_views(token_hash,room_id,created_at,token_ciphertext) VALUES(?,?,?,?)').run(hash(token),roomId,Date.now(),encrypt(token,this.encryptionKey));});return token;}
+  restoreTvView(actor:User,roomId:string,token:string){
+    this.require(actor,roomId,['owner']);
+    const row=this.db.prepare('SELECT token_ciphertext cipher FROM tv_views WHERE room_id=? AND token_hash=?').get(roomId,hash(token)) as {cipher:string|null}|undefined;
+    if(!row)throw new AppError('Tautan TV tidak cocok dengan ruang ini atau sudah dicabut.',400);
+    if(row.cipher){
+      if(decrypt<string>(row.cipher,this.encryptionKey)!==token)throw new AppError('Tautan TV tidak cocok dengan ruang ini.',400);
+      return;
+    }
+    this.db.prepare('UPDATE tv_views SET token_ciphertext=? WHERE room_id=? AND token_hash=? AND token_ciphertext IS NULL').run(encrypt(token,this.encryptionKey),roomId,hash(token));
+  }
   revokeTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);}
   tvBrand(roomId:string){return this.db.prepare('SELECT COALESCE(tv_name,name) name,tv_logo logo FROM rooms WHERE id=? AND deleted_at IS NULL').get(roomId) as {name:string;logo:string|null}|undefined;}
   updateTvBrand(actor:User,roomId:string,name:string|null,logo:string|null){this.require(actor,roomId,['owner']);this.db.prepare('UPDATE rooms SET tv_name=?,tv_logo=? WHERE id=?').run(name,logo,roomId);}
