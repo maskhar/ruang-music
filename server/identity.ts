@@ -42,6 +42,8 @@ export class Identity {
     if (!roomColumns.some(column => column.name === 'deleted_at')) this.db.exec('ALTER TABLE rooms ADD COLUMN deleted_at INTEGER');
     if (!roomColumns.some(column => column.name === 'tv_name')) this.db.exec('ALTER TABLE rooms ADD COLUMN tv_name TEXT');
     if (!roomColumns.some(column => column.name === 'tv_logo')) this.db.exec('ALTER TABLE rooms ADD COLUMN tv_logo TEXT');
+    const tvColumns = this.db.prepare('PRAGMA table_info(tv_views)').all() as {name:string}[];
+    if (!tvColumns.some(column => column.name === 'token_ciphertext')) this.db.exec('ALTER TABLE tv_views ADD COLUMN token_ciphertext TEXT');
     const userColumns = this.db.prepare('PRAGMA table_info(users)').all() as {name:string}[];
     if (!userColumns.some(column => column.name === 'disabled_at')) this.db.exec('ALTER TABLE users ADD COLUMN disabled_at INTEGER');
     if (!(this.db.prepare('SELECT 1 FROM users LIMIT 1').get())) {
@@ -76,7 +78,22 @@ export class Identity {
     return row ? this.publicUser(row) : null;
   }
   logout(token: string) { this.db.prepare('DELETE FROM sessions WHERE hash=?').run(hash(token)); }
-  createTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);const token=secret();this.transaction(()=>{this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);this.db.prepare('INSERT INTO tv_views VALUES(?,?,?)').run(hash(token),roomId,Date.now());});return token;}
+  existingTvView(actor:User,roomId:string){
+    this.require(actor,roomId,['owner']);
+    const row=this.db.prepare('SELECT token_ciphertext cipher FROM tv_views WHERE room_id=?').get(roomId) as {cipher:string|null}|undefined;
+    if(!row)return {token:null,legacy:false};
+    if(!row.cipher)return {token:null,legacy:true};
+    const token=decrypt<string>(row.cipher,this.encryptionKey);
+    if(this.db.prepare('SELECT 1 FROM tv_views WHERE room_id=? AND token_hash=?').get(roomId,hash(token)))return {token,legacy:false};
+    throw new AppError('Tautan TV tidak valid. Buat ulang tautan secara manual.',409);
+  }
+  createTvView(actor:User,roomId:string):string|null{
+    const existing=this.existingTvView(actor,roomId);
+    if(existing.token)return existing.token;
+    if(existing.legacy)return null;
+    return this.rotateTvView(actor,roomId);
+  }
+  rotateTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);const token=secret();this.transaction(()=>{this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);this.db.prepare('INSERT INTO tv_views(token_hash,room_id,created_at,token_ciphertext) VALUES(?,?,?,?)').run(hash(token),roomId,Date.now(),encrypt(token,this.encryptionKey));});return token;}
   revokeTvView(actor:User,roomId:string){this.require(actor,roomId,['owner']);this.db.prepare('DELETE FROM tv_views WHERE room_id=?').run(roomId);}
   tvBrand(roomId:string){return this.db.prepare('SELECT COALESCE(tv_name,name) name,tv_logo logo FROM rooms WHERE id=? AND deleted_at IS NULL').get(roomId) as {name:string;logo:string|null}|undefined;}
   updateTvBrand(actor:User,roomId:string,name:string|null,logo:string|null){this.require(actor,roomId,['owner']);this.db.prepare('UPDATE rooms SET tv_name=?,tv_logo=? WHERE id=?').run(name,logo,roomId);}

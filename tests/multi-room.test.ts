@@ -11,6 +11,30 @@ import { Store } from '../server/database.ts';
 import WebSocket from 'ws';
 import { decrypt, encrypt } from '../server/crypto.ts';
 
+test('tautan TV stabil setelah dibaca ulang; tautan lama tetap aktif sampai rotasi eksplisit',()=>{
+  const folder=mkdtempSync(join(tmpdir(),'ruang-tv-stable-'));
+  const file=join(folder,'identity.sqlite');
+  let identity=new Identity(file,'admin-password-long-enough',[],'carubra','a'.repeat(64));
+  try{
+    const owner=identity.login('owner@local','admin-password-long-enough').user;
+    const first=identity.createTvView(owner,'default');assert.ok(first);
+    assert.equal(identity.createTvView(owner,'default'),first);
+    assert.equal(identity.existingTvView(owner,'default').token,first);
+    identity.close();
+    identity=new Identity(file,'admin-password-long-enough',[],'carubra','a'.repeat(64));
+    const reopened=identity.login('owner@local','admin-password-long-enough').user;
+    assert.equal(identity.createTvView(reopened,'default'),first);
+    identity.db.prepare('UPDATE tv_views SET token_ciphertext=NULL WHERE room_id=?').run('default');
+    assert.deepEqual(identity.existingTvView(reopened,'default'),{token:null,legacy:true});
+    assert.equal(identity.createTvView(reopened,'default'),null);
+    assert.equal(identity.tvRoom(first)?.roomId,'default');
+    const rotated=identity.rotateTvView(reopened,'default');
+    assert.notEqual(rotated,first);
+    assert.equal(identity.tvRoom(first),null);
+    assert.equal(identity.createTvView(reopened,'default'),rotated);
+  }finally{identity.close();rmSync(folder,{recursive:true,force:true});}
+});
+
 test('identitas, keanggotaan, grup, dan akun Spotify terisolasi per ruang', () => {
   const folder = mkdtempSync(join(tmpdir(), 'ruang-multi-'));
   const file = join(folder, 'identity.sqlite');
@@ -108,7 +132,9 @@ test('tautan TV read-only, membocorkan metadata tampilan saja, dapat dicabut, da
   try{
     const login=await request('/api/login','POST',{password:config.password});assert.equal(login.status,200);const admin=login.headers.get('set-cookie')!.split(';')[0];
     const created=await request('/api/rooms','POST',{name:'Ruang TV'},admin);const roomId=(await created.json() as {id:string}).id;
+    const emptyLink=await (await request(`/api/rooms/${roomId}/tv`,'GET',undefined,admin)).json() as {url:null;legacy:boolean};assert.deepEqual(emptyLink,{url:null,legacy:false});
     const made=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);assert.equal(made.status,201);const viewUrl=new URL((await made.json() as {url:string}).url);const token=viewUrl.pathname.split('/').at(-1)!;
+    assert.equal((await (await request(`/api/rooms/${roomId}/tv`,'GET',undefined,admin)).json() as {url:string}).url,viewUrl.href);
     const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X1ZkAAAAASUVORK5CYII=';
     const oversizedPixels=Buffer.from(png.split(',')[1],'base64');oversizedPixels.writeUInt32BE(10000,16);oversizedPixels.writeUInt32BE(10000,20);
     assert.equal((await request(`/api/rooms/${roomId}/tv/brand`,'PUT',{name:'Cafe Siang',logo:png})).status,401);
@@ -126,7 +152,8 @@ test('tautan TV read-only, membocorkan metadata tampilan saja, dapat dicabut, da
     const read=await request(`/api/tv/${token}`);assert.equal(read.status,200);const view=await read.json() as any;assert.equal(view.roomName,'Ruang TV');assert.equal(view.current.requester,'Tamu');assert.equal(view.current.positionMs,undefined);assert.equal(JSON.stringify(view).includes('senderId'),false);assert.equal(JSON.stringify(view).includes('messageId'),false);assert.equal(JSON.stringify(view).includes('groupId'),false);assert.equal(JSON.stringify(view).includes('628123'),false);assert.equal(JSON.stringify(view).includes('spotify:track'),false);
     assert.equal((await request(`/api/tv/${'x'.repeat(43)}`)).status,404);
     const regularAccess=await request('/api/queue/clear','POST',{},'');assert.equal(regularAccess.status,401);
-    const issuedAgain=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);const rotatedToken=new URL((await issuedAgain.json() as {url:string}).url).pathname.split('/').at(-1)!;assert.equal((await request(`/api/tv/${token}`)).status,404);assert.equal((await request(`/api/tv/${rotatedToken}`)).status,200);
+    const issuedAgain=await request(`/api/rooms/${roomId}/tv`,'POST',{},admin);const stableUrl=(await issuedAgain.json() as {url:string}).url;assert.equal(stableUrl,viewUrl.href);assert.equal((await request(`/api/tv/${token}`)).status,200);
+    const explicitRotation=await request(`/api/rooms/${roomId}/tv/rotate`,'POST',{},admin);const rotatedToken=new URL((await explicitRotation.json() as {url:string}).url).pathname.split('/').at(-1)!;assert.notEqual(rotatedToken,token);assert.equal((await request(`/api/tv/${token}`)).status,404);assert.equal((await request(`/api/tv/${rotatedToken}`)).status,200);
     await request(`/api/rooms/${roomId}/tv`,'DELETE',{},admin);assert.equal((await request(`/api/tv/${rotatedToken}`)).status,404);
   }finally{app.close();}
 });

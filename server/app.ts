@@ -138,11 +138,21 @@ export function createApp(config: Config, provided?: Store, services: {
     res.clearCookie('carubra_session', { httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, path: '/' }).json({ ok: true });
   });
   app.get('/api/rooms', auth, (req, res) => res.json({ rooms: roomCards(userFor(req)) }));
+  app.get('/api/rooms/:id/tv',auth,(req,res)=>{
+    const existing=identity.existingTvView(userFor(req),String(req.params.id));
+    res.json({url:existing.token?config.origin+'/tv/'+existing.token:null,legacy:existing.legacy});
+  });
   app.post('/api/rooms/:id/tv',auth,(req,res)=>{
     const roomId=String(req.params.id);
     const token=identity.createTvView(userFor(req),roomId);
-    for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV diganti');tvClients.delete(socket);}
+    if(!token)throw new AppError('Tautan TV lama masih aktif, tetapi tidak bisa dipulihkan. Gunakan Ganti tautan TV jika ingin menggantinya.',409);
     res.status(201).json({url:config.origin+'/tv/'+token});
+  });
+  app.post('/api/rooms/:id/tv/rotate',auth,(req,res)=>{
+    const roomId=String(req.params.id);
+    const token=identity.rotateTvView(userFor(req),roomId);
+    for(const [socket,view] of tvClients)if(view.roomId===roomId){socket.close(1008,'Tautan TV diganti');tvClients.delete(socket);}
+    res.json({url:config.origin+'/tv/'+token});
   });
   app.delete('/api/rooms/:id/tv',auth,(req,res)=>{
     const roomId=String(req.params.id);
