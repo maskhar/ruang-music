@@ -5,7 +5,7 @@
 .autoplay-kicker{color:var(--lime);font-size:9px;letter-spacing:1.2px;font-weight:700}
 .autoplay-settings .autoplay-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;border:0}
 .autoplay-options label{display:flex;align-items:center;gap:11px;min-width:0;min-height:58px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#141914;cursor:pointer}
-.autoplay-options input{width:18px;height:18px;min-height:0!important;margin:0;accent-color:var(--lime);flex:none}
+.settings-page-content .room-admin-panel .autoplay-options input[type="checkbox"]{box-sizing:border-box;width:18px;min-width:18px;max-width:18px;height:18px;min-height:18px!important;max-height:18px;margin:0;accent-color:var(--lime);flex:none}
 .autoplay-options label span,.autoplay-paused>span,.autoplay-section-heading>div,.autoplay-track-heading>div{display:grid;gap:3px;min-width:0}
 .autoplay-options strong,.autoplay-track-heading strong,.autoplay-section-heading strong{color:#eef3df;font-size:12px;font-weight:650}
 .autoplay-options small,.autoplay-section-heading small,.autoplay-track-heading small{color:var(--muted);font-size:11px;line-height:1.4}

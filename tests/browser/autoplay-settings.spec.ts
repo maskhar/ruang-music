@@ -17,6 +17,13 @@ test('autoplay dapat disetel per ruang dengan pencarian, shuffle, dan resume',as
   await page.route('**/api/search**',r=>r.fulfill({json:{tracks:[track]}}));
   await page.goto('/?room=default&view=settings');
   await expect(page.getByRole('heading',{name:'Musik otomatis'}).last()).toBeVisible();
+  const enableCard=page.locator('.autoplay-enable');
+  const checkbox=enableCard.locator('input[type="checkbox"]');
+  const checkboxBox=await checkbox.boundingBox();
+  const labelBox=await enableCard.locator('span').boundingBox();
+  expect(checkboxBox?.width).toBe(18);
+  expect(checkboxBox?.height).toBe(18);
+  expect(labelBox?.width).toBeGreaterThan(150);
   await expect(page.getByText('Musik otomatis dijeda')).toBeVisible();
   await page.getByLabel('Lagu dan artis atau URL track').fill('Lagu Otomatis');
   await expect(page.getByText('Carubra Artist')).toBeVisible();
