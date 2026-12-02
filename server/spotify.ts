@@ -4,7 +4,7 @@ import { AppError, type Track } from './types.ts';
 import { Store } from './database.ts';
 import { decrypt, encrypt } from './crypto.ts';
 type Tokens = { access_token: string; refresh_token: string; expiresAt: number; scope: string };
-export const scopes = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
+export const scopes = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative';
 export function spotifyReference(input: string): { type: 'track' | 'album' | 'playlist'; id: string } | null {
   const value = input.trim().replace(/^<|>$/g, '');
   const uri = value.match(/^spotify:(track|album|playlist):([A-Za-z0-9]{22})$/);
@@ -129,11 +129,13 @@ export class Spotify {
       return ref.id;
     });
     const resolved: Track[] = [];
-    for (let offset = 0; offset < ids.length; offset += 50) {
-      const group = ids.slice(offset,offset+50);
-      const result = await this.api('/tracks?ids=' + group.join(','));
-      if (!Array.isArray(result?.tracks) || result.tracks.length !== group.length || result.tracks.some((track:any,index:number) => !track || track.id !== group[index] || track.is_playable === false || track.is_local || typeof track.name !== 'string')) throw new AppError('Ada lagu Spotify yang tidak tersedia. Periksa daftar musik otomatis.',400);
-      resolved.push(...result.tracks.map((track:any) => toTrack(track)));
+    // Spotify may permit an individual track while denying the batch /tracks endpoint.
+    // Keep concurrency bounded so an imported list does not burst API rate limits.
+    for (let offset = 0; offset < ids.length; offset += 4) {
+      const group = ids.slice(offset,offset+4);
+      const result = await Promise.all(group.map(id => this.api('/tracks/' + id)));
+      if (result.some((track:any,index:number) => !track || track.id !== group[index] || track.is_playable === false || track.is_local || typeof track.name !== 'string')) throw new AppError('Ada lagu Spotify yang tidak tersedia. Periksa daftar musik otomatis.',400);
+      resolved.push(...result.map((track:any) => toTrack(track)));
     }
     return resolved;
   }

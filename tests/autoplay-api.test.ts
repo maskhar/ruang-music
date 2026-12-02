@@ -4,6 +4,12 @@ import {createApp} from '../server/app.ts';
 import {loadConfig} from '../server/config.ts';
 import {Store} from '../server/database.ts';
 import {encrypt} from '../server/crypto.ts';
+import {scopes} from '../server/spotify.ts';
+
+test('OAuth Spotify meminta izin membaca playlist saat koneksi ulang',()=>{
+  assert.match(scopes,/\bplaylist-read-private\b/);
+  assert.match(scopes,/\bplaylist-read-collaborative\b/);
+});
 
 test('autoplay config terisolasi per ruang dan hanya operator/pemilik yang dapat mengaturnya',async()=>{
   const config=loadConfig({ADMIN_PASSWORD:'admin-password-long-enough',ENCRYPTION_KEY:'a'.repeat(64),APP_ORIGIN:'http://127.0.0.1:3210',SPOTIFY_CLIENT_ID:'test'});
@@ -31,10 +37,10 @@ test('track Spotify disimpan per ruang; playlist ditolak dan resume memulihkan j
   let spotifyReads=0;
   globalThis.fetch=(async(...args:Parameters<typeof fetch>)=>{
     const url=String(args[0]);
-    if(url.startsWith('https://api.spotify.com/v1/tracks?ids=')){
+    if(url.startsWith('https://api.spotify.com/v1/tracks/')){
       spotifyReads++;
-      const ids=new URL(url).searchParams.get('ids')!.split(',');
-      return Response.json({tracks:ids.map(id=>({id,uri:'spotify:track:'+id,name:'Lagu '+id[0],artists:[{name:'Artis'}],album:{name:'Album',images:[]},duration_ms:180000,external_urls:{spotify:'https://open.spotify.com/track/'+id}}))});
+      const id=url.split('/').at(-1)!;
+      return Response.json({id,uri:'spotify:track:'+id,name:'Lagu '+id[0],artists:[{name:'Artis'}],album:{name:'Album',images:[]},duration_ms:180000,external_urls:{spotify:'https://open.spotify.com/track/'+id}});
     }
     return originalFetch(...args);
   }) as typeof fetch;
@@ -63,7 +69,11 @@ test('track Spotify disimpan per ruang; playlist ditolak dan resume memulihkan j
     assert.equal(saveB.status,200);
     assert.deepEqual((await saveB.json() as any).tracks.map((track:any)=>track.uri),['spotify:track:'+second]);
     assert.equal(spotifyReads,2);
-    assert.deepEqual((await (await call('/api/rooms/default/autoplay')).json() as any).tracks.map((track:any)=>track.uri),['spotify:track:'+first]);
+    const saveTwo=await call('/api/rooms/default/autoplay','PUT',{enabled:true,shuffle:false,tracks:['spotify:track:'+second,'spotify:track:'+first]});
+    assert.equal(saveTwo.status,200);
+    assert.deepEqual((await saveTwo.json() as any).tracks.map((track:any)=>track.uri),['spotify:track:'+second,'spotify:track:'+first]);
+    assert.equal(spotifyReads,4);
+    assert.deepEqual((await (await call('/api/rooms/default/autoplay')).json() as any).tracks.map((track:any)=>track.uri),['spotify:track:'+second,'spotify:track:'+first]);
     app.runtime(other).store.set('autoplay',{...app.runtime(other).store.get('autoplay') as object,paused:true});
     assert.equal((await (await call('/api/rooms/'+other+'/autoplay')).json() as any).paused,true);
     const resume=await call('/api/rooms/'+other+'/autoplay/resume','POST',{});
@@ -72,6 +82,7 @@ test('track Spotify disimpan per ruang; playlist ditolak dan resume memulihkan j
     assert.equal((await (await call('/api/rooms/'+other+'/autoplay')).json() as any).paused,false);
   }finally{globalThis.fetch=originalFetch;app.close();}
 });
+
 
 test('preview playlist membaca halaman track tanpa menyimpan atau mengubah antrean; 403 dijelaskan',async()=>{
   const config=loadConfig({ADMIN_PASSWORD:'admin-password-long-enough',ENCRYPTION_KEY:'c'.repeat(64),APP_ORIGIN:'http://127.0.0.1:3210',SPOTIFY_CLIENT_ID:'test'});
