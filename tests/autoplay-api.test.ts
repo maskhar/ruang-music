@@ -72,3 +72,42 @@ test('track Spotify disimpan per ruang; playlist ditolak dan resume memulihkan j
     assert.equal((await (await call('/api/rooms/'+other+'/autoplay')).json() as any).paused,false);
   }finally{globalThis.fetch=originalFetch;app.close();}
 });
+
+test('preview playlist membaca halaman track tanpa menyimpan atau mengubah antrean; 403 dijelaskan',async()=>{
+  const config=loadConfig({ADMIN_PASSWORD:'admin-password-long-enough',ENCRYPTION_KEY:'c'.repeat(64),APP_ORIGIN:'http://127.0.0.1:3210',SPOTIFY_CLIENT_ID:'test'});
+  const app=createApp(config,new Store(':memory:'));
+  await new Promise<void>(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+((app.server.address() as {port:number}).port);
+  const originalFetch=globalThis.fetch;
+  const playlistId='4ksUygfNi4swlzqnVMrcwA';
+  let forbidden=false,offsets:number[]=[];
+  globalThis.fetch=(async(...args:Parameters<typeof fetch>)=>{
+    const url=String(args[0]);
+    if(url.startsWith('https://api.spotify.com/v1/playlists/')){
+      if(url.includes('/tracks?')){
+        if(forbidden)return Response.json({error:'forbidden'},{status:403});
+        const offset=Number(new URL(url).searchParams.get('offset'));offsets.push(offset);
+        const count=Math.min(50,65-offset);
+        return Response.json({total:65,items:Array.from({length:count},(_,i)=>{const id=String(offset+i).padStart(22,'0');return {track:{id,type:'track',uri:'spotify:track:'+id,name:'Lagu '+(offset+i),artists:[{name:'Artis'}],album:{name:'Album',images:[]},duration_ms:180000}};})});
+      }
+      return Response.json({name:'Playlist Uji'});
+    }
+    return originalFetch(...args);
+  }) as typeof fetch;
+  try{
+    const login=await originalFetch(base+'/api/login',{method:'POST',headers:{Origin:config.origin,'Content-Type':'application/json'},body:JSON.stringify({password:config.password})});
+    const cookie=login.headers.get('set-cookie')!.split(';')[0];
+    app.store.set('spotifyTokens',encrypt({access_token:'test-token',refresh_token:'test-refresh',expiresAt:Date.now()+3600000,scope:'streaming'},config.encryptionKey));
+    const call=(url:string,session=cookie)=>originalFetch(base+'/api/rooms/default/autoplay/playlist-preview',{method:'POST',headers:{Origin:config.origin,Cookie:session,'Content-Type':'application/json'},body:JSON.stringify({url})});
+    assert.equal((await call('https://open.spotify.com/playlist/'+playlistId,'')).status,401);
+    assert.equal((await call('https://example.com/playlist/'+playlistId)).status,400);
+    const response=await call('https://open.spotify.com/playlist/'+playlistId+'?si=abc');assert.equal(response.status,200);
+    const preview=await response.json() as any;
+    assert.equal(preview.name,'Playlist Uji');assert.equal(preview.tracks.length,65);assert.equal(preview.total,65);assert.equal(preview.truncated,false);
+    assert.deepEqual(offsets,[0,50]);
+    assert.deepEqual((await (await originalFetch(base+'/api/rooms/default/autoplay',{headers:{Origin:config.origin,Cookie:cookie}})).json() as any).tracks,[]);
+    forbidden=true;
+    const denied=await call('spotify:playlist:'+playlistId);assert.equal(denied.status,403);
+    assert.match((await denied.json() as any).error,/daftar lagunya.*HTTP 403/i);
+  }finally{globalThis.fetch=originalFetch;app.close();}
+});

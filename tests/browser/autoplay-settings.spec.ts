@@ -4,6 +4,7 @@ test('autoplay dapat disetel per ruang dengan pencarian, shuffle, dan resume',as
   const uri='spotify:track:1234567890123456789012';
   const track={uri,title:'Lagu Otomatis',artist:'Carubra Artist',album:'Single',image:'',durationMs:180000,url:'https://open.spotify.com/track/1234567890123456789012'};
   let stored:any={enabled:false,paused:true,shuffle:false,tracks:[]};let putBody:any=null,resumes=0;
+  let playlistPreviewCalls=0;
   await page.route('**/api/session',r=>r.fulfill({json:{authenticated:true,user:{id:'owner',name:'Pemilik'},rooms:[{id:'default',name:'Ruang utama',role:'owner',groupId:null}]}}));
   await page.route('**/api/state',r=>r.fulfill({json:{roomId:'default',current:null,autoplayCurrent:null,queue:[],history:[],playback:{connected:false,paused:true,positionMs:0,durationMs:0,updatedAt:Date.now(),volume:70},spotifyPlayback:{current:null,queue:[],observedAt:Date.now(),paused:true,positionMs:0,durationMs:0,volume:70},spotifyConnected:true,spotifyConfigured:true,whatsappConfigured:false}}));
   await page.route('**/api/rooms',r=>r.fulfill({json:{rooms:[{id:'default',name:'Ruang utama',role:'owner',groupId:null}]}}));
@@ -14,6 +15,7 @@ test('autoplay dapat disetel per ruang dengan pencarian, shuffle, dan resume',as
     putBody=r.request().postDataJSON();stored={...putBody,paused:true,tracks:putBody.tracks.map(()=>track)};return r.fulfill({json:stored});
   });
   await page.route('**/api/rooms/default/autoplay/resume',r=>{resumes++;stored.paused=false;return r.fulfill({json:{ok:true}});});
+  await page.route('**/api/rooms/default/autoplay/playlist-preview',r=>{playlistPreviewCalls++;return r.fulfill({json:{name:'Playlist Pilihan',tracks:[track,{...track,uri:'spotify:track:2234567890123456789012',title:'Track Kedua'}],total:2,truncated:false}});});
   await page.route('**/api/search**',r=>r.fulfill({json:{tracks:[track]}}));
   await page.goto('/?room=default&view=settings');
   await expect(page.getByRole('heading',{name:'Musik otomatis'}).last()).toBeVisible();
@@ -28,11 +30,18 @@ test('autoplay dapat disetel per ruang dengan pencarian, shuffle, dan resume',as
   await page.getByLabel('Lagu dan artis atau URL track').fill('Lagu Otomatis');
   await expect(page.getByText('Carubra Artist')).toBeVisible();
   await page.getByRole('button',{name:'Tambah Lagu Otomatis ke musik otomatis'}).click();
+  await page.getByText('Atau impor playlist Spotify').click();
+  await page.getByLabel('URL playlist Spotify').fill('https://open.spotify.com/playlist/1234567890123456789012');
+  await page.getByRole('button',{name:'Pratinjau'}).click();
+  await expect(page.getByText('Playlist Pilihan')).toBeVisible();
+  await expect(page.getByText('Track Kedua')).toBeVisible();
+  await page.getByRole('button',{name:'Tambah 2 lagu ke daftar'}).click();
+  expect(playlistPreviewCalls).toBe(1);
   await page.getByLabel('Aktifkan musik otomatis').check();
   await page.getByLabel('Acak urutan').check();
   await page.getByRole('button',{name:'Simpan pengaturan'}).click();
   await expect(page.getByText('Pengaturan musik otomatis tersimpan.')).toBeVisible();
-  expect(putBody).toEqual({enabled:true,shuffle:true,tracks:[uri]});
+  expect(putBody).toEqual({enabled:true,shuffle:true,tracks:[uri,'spotify:track:2234567890123456789012']});
   await page.getByRole('button',{name:'Lanjutkan'}).click();
   await expect(page.getByText('Musik otomatis dijeda')).toHaveCount(0);
   expect(resumes).toBe(1);

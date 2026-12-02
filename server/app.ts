@@ -239,6 +239,13 @@ export function createApp(config: Config, provided?: Store, services: {
     await rt.queue.setAutoplayPaused(false);
     res.json({ok:true,paused:false});
   });
+  app.post('/api/rooms/:id/autoplay/playlist-preview',auth,async(req,res)=>{
+    const id=String(req.params.id);identity.require(userFor(req),id,controllers);const rt=runtime(id);
+    const body=z.object({url:z.string().trim().min(1).max(2048)}).strict().parse(req.body);
+    const preview=await rt.spotify.previewPlaylist(body.url);
+    identity.require(userFor(req),id,controllers);requireActiveRoom(id);
+    res.json(preview);
+  });
   app.delete('/api/rooms/:id', auth, async (req,res) => {
     const user = userFor(req), id = String(req.params.id);
     identity.require(user,id,['owner']);

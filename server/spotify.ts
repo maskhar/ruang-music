@@ -89,6 +89,39 @@ export class Spotify {
     catch { throw new AppError('Respons Spotify tidak valid. Command tidak diulang otomatis.', 502); }
   }
   async search(query: string): Promise<Track[]> { const data = await this.api('/search?type=track&limit=8&q=' + encodeURIComponent(query)); return (data.tracks?.items || []).filter(Boolean).map((t: any) => toTrack(t)); }
+  async previewPlaylist(input: string): Promise<{name:string;tracks:Track[];total:number;truncated:boolean}> {
+    const ref=spotifyReference(input);
+    if (!ref || ref.type!=='playlist') throw new AppError('Tempel URL playlist Spotify yang valid.',400);
+    let metadata:any;
+    try { metadata=await this.api(`/playlists/${ref.id}?fields=name%2Cimages`); }
+    catch (error) {
+      if (error instanceof AppError && error.status===403) throw new AppError('Spotify menolak akses playlist ini (HTTP 403). Pastikan akun Spotify ruang ini dapat membukanya.',403);
+      if (error instanceof AppError && error.status===409) throw new AppError('Playlist tidak ditemukan atau tidak dapat diakses akun Spotify ruang ini (HTTP 404).',404);
+      throw error;
+    }
+    const tracks:Track[]=[];
+    let offset=0,total=0;
+    do {
+      let page:any;
+      try { page=await this.api(`/playlists/${ref.id}/tracks?limit=50&offset=${offset}`); }
+      catch (error) {
+        if (error instanceof AppError && error.status===403) throw new AppError('Metadata playlist tersedia, tetapi Spotify menolak daftar lagunya (HTTP 403). Playlist tidak dapat diimpor.',403);
+        if (error instanceof AppError && error.status===409) throw new AppError('Daftar lagu playlist tidak ditemukan (HTTP 404). Playlist tidak dapat diimpor.',404);
+        throw error;
+      }
+      if (!page || !Array.isArray(page.items) || !Number.isSafeInteger(page.total) || page.total<0) throw new AppError('Daftar lagu playlist dari Spotify tidak valid.',502);
+      total=page.total;
+      for (const entry of page.items) {
+        const track=entry?.track;
+        if (track?.type==='episode' || track?.is_local || track?.is_playable===false || !track?.id || typeof track?.name!=='string' || !/^spotify:track:[A-Za-z0-9]{22}$/.test(track.uri||'')) continue;
+        tracks.push(toTrack(track));
+      }
+      offset+=page.items.length;
+      if (!page.items.length && offset<total) throw new AppError('Daftar lagu playlist dari Spotify tidak lengkap.',502);
+    } while (offset<total && tracks.length<100);
+    if (!tracks.length) throw new AppError('Playlist tidak berisi lagu yang dapat diputar oleh akun Spotify ini.',400);
+    return {name:typeof metadata?.name==='string' ? metadata.name : 'Playlist Spotify',tracks:tracks.slice(0,100),total,truncated:offset<total || tracks.length>100};
+  }
   async resolveTrackReferences(inputs: string[]): Promise<Track[]> {
     const ids = inputs.map(input => {
       const ref = spotifyReference(input);
