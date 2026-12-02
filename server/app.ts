@@ -214,8 +214,15 @@ export function createApp(config: Config, provided?: Store, services: {
   });
   app.get('/api/admin/provisioning',auth,(req,res)=>{
     const rows=identity.provisioningRooms(userFor(req));
-    res.json({rooms:rows.map(room=>({...room,spotifyConnected:runtime(room.roomId).spotify.connected}))});
+    res.json({rooms:rows.map(room=>({...room,document:identity.licenseDocumentMetadata(room.roomId)||null,spotifyConnected:runtime(room.roomId).spotify.connected}))});
   });
+  app.put('/api/admin/provisioning/:roomId/document',auth,express.raw({type:'application/pdf',limit:'10mb'}),(req,res)=>{
+    const actor=userFor(req);if(!actor.admin)throw new AppError('Hanya admin sistem yang dapat mengunggah dokumen.',403);
+    let fileName:string;try{fileName=decodeURIComponent(req.get('x-file-name')||'izin-lisensi.pdf');}catch{throw new AppError('Nama file PDF tidak valid.',400);}
+    if(!Buffer.isBuffer(req.body)||req.body.length<8||req.body.length>10*1024*1024||req.body.subarray(0,5).toString('ascii')!=='%PDF-'||!req.body.subarray(-2048).includes(Buffer.from('%%EOF'))||!/^[-\w .()]{1,120}\.pdf$/i.test(fileName))throw new AppError('Unggah PDF valid maksimal 10 MB dengan nama file aman.',400);
+    res.json({document:identity.saveLicenseDocument(actor,String(req.params.roomId),fileName,req.body)});
+  });
+  app.delete('/api/admin/provisioning/:roomId/document',auth,(req,res)=>{identity.deleteLicenseDocument(userFor(req),String(req.params.roomId));res.json({ok:true});});
   app.put('/api/admin/provisioning/:roomId',auth,(req,res)=>{
     const date=z.number().int().nonnegative().nullable();
     const body=z.object({status:z.enum(['draft','submitted','issued']),cafeName:z.string().trim().max(120),cafeAddress:z.string().trim().max(500),licenseReference:z.string().trim().max(120),submittedAt:date,issuedAt:date,licenseExpiresAt:date,subscriptionExpiresAt:date,spotifyTrialExpiresAt:date,spotifyPremiumExpiresAt:date}).strict().parse(req.body);
@@ -227,7 +234,12 @@ export function createApp(config: Config, provided?: Store, services: {
   });
   app.get('/api/rooms/:id/provisioning',auth,(req,res)=>{
     const roomId=String(req.params.id),provisioning=identity.provisioning(userFor(req),roomId);
-    res.json({provisioning,spotifyConnected:runtime(roomId).spotify.connected});
+    res.json({provisioning,document:identity.licenseDocumentMetadata(roomId)||null,spotifyConnected:runtime(roomId).spotify.connected});
+  });
+  app.get('/api/rooms/:id/license-document',auth,(req,res)=>{
+    const document=identity.licenseDocument(userFor(req),String(req.params.id));
+    if(!document)throw new AppError('Dokumen lisensi belum tersedia.',404);
+    res.set({'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${document.fileName}"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).send(document.pdf);
   });
   app.post('/api/rooms', auth, (req, res) => { const name = z.string().trim().min(2).max(80).regex(/^[^\r\n]+$/).parse(req.body.name); const id = identity.createRoom(userFor(req),name); res.status(201).json({id,name}); });
   app.get('/api/rooms/:id/autoplay',auth,(req,res)=>{

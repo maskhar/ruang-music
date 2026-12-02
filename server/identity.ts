@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { decrypt, encrypt, hash, secret } from './crypto.ts';
+import { decrypt, decryptBytes, encrypt, encryptBytes, hash, secret } from './crypto.ts';
 import { AppError } from './types.ts';
 
 export type Role = 'owner' | 'operator' | 'member';
@@ -43,6 +43,7 @@ export class Identity {
       CREATE TABLE IF NOT EXISTS command_receipts (id TEXT PRIMARY KEY, reply TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tv_views (token_hash TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS room_provisioning (room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN ('draft','submitted','issued')), cafe_name TEXT NOT NULL, cafe_address TEXT NOT NULL, license_reference TEXT NOT NULL, submitted_at INTEGER, issued_at INTEGER, license_expires_at INTEGER, subscription_expires_at INTEGER, spotify_trial_expires_at INTEGER, spotify_premium_expires_at INTEGER, updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_license_documents (room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, file_name TEXT NOT NULL, ciphertext TEXT NOT NULL, updated_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS room_members_user ON room_members(user_id);
       CREATE INDEX IF NOT EXISTS room_groups_room ON room_groups(room_id);`);
     const roomColumns = this.db.prepare('PRAGMA table_info(rooms)').all() as {name:string}[];
@@ -132,6 +133,14 @@ export class Identity {
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET status=excluded.status,cafe_name=excluded.cafe_name,cafe_address=excluded.cafe_address,license_reference=excluded.license_reference,submitted_at=excluded.submitted_at,issued_at=excluded.issued_at,license_expires_at=excluded.license_expires_at,subscription_expires_at=excluded.subscription_expires_at,spotify_trial_expires_at=excluded.spotify_trial_expires_at,spotify_premium_expires_at=excluded.spotify_premium_expires_at,updated_at=excluded.updated_at`).run(roomId,value.status,value.cafeName,value.cafeAddress,value.licenseReference,value.submittedAt,value.issuedAt,value.licenseExpiresAt,value.subscriptionExpiresAt,value.spotifyTrialExpiresAt,value.spotifyPremiumExpiresAt,Date.now());
     return this.provisioning(actor,roomId);
   }
+  saveLicenseDocument(actor:User,roomId:string,fileName:string,pdf:Buffer){
+    this.requireAdmin(actor);if(!this.isActiveRoom(roomId))throw new AppError('Ruang tidak ditemukan.',404);
+    this.db.prepare(`INSERT INTO room_license_documents(room_id,file_name,ciphertext,updated_at) VALUES(?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET file_name=excluded.file_name,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at`).run(roomId,fileName,encryptBytes(pdf,this.encryptionKey),Date.now());
+    return this.licenseDocumentMetadata(roomId);
+  }
+  licenseDocumentMetadata(roomId:string){return this.db.prepare('SELECT file_name fileName,updated_at updatedAt FROM room_license_documents WHERE room_id=?').get(roomId) as {fileName:string;updatedAt:number}|undefined;}
+  licenseDocument(actor:User,roomId:string){this.require(actor,roomId,['owner','operator']);const row=this.db.prepare('SELECT file_name fileName,ciphertext FROM room_license_documents WHERE room_id=?').get(roomId) as {fileName:string;ciphertext:string}|undefined;return row?{fileName:row.fileName,pdf:decryptBytes(row.ciphertext,this.encryptionKey)}:null;}
+  deleteLicenseDocument(actor:User,roomId:string){this.requireAdmin(actor);if(!this.isActiveRoom(roomId))throw new AppError('Ruang tidak ditemukan.',404);this.db.prepare('DELETE FROM room_license_documents WHERE room_id=?').run(roomId);}
   users(actor: User) {
     this.requireAdmin(actor);
     const rows = this.db.prepare('SELECT id,email,name,admin,disabled_at FROM users ORDER BY admin DESC,name COLLATE NOCASE').all() as {id:string;email:string;name:string;admin:number;disabled_at:number|null}[];

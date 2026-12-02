@@ -15,7 +15,8 @@ test('admin mencatat lisensi ruang; menu tidak tampil pada pemilik',async({page}
   await page.getByLabel('Alamat lokasi').fill('Jalan Uji 1');
   await page.getByLabel('Status pengajuan').selectOption('submitted');
   await page.getByLabel('Tanggal diajukan').fill('2026-12-02');
-  await page.getByRole('button',{name:'Simpan',exact:true}).click();
+  const saveButton=page.getByRole('button',{name:'Simpan',exact:true});
+  await saveButton.click({timeout:5000});
   await expect(page.getByText('Dalam pengajuan').first()).toBeVisible();
   expect(saved.cafeName).toBe('Kafe Uji');
   expect(saved.cafeAddress).toBe('Jalan Uji 1');
