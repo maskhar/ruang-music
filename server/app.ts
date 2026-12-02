@@ -212,6 +212,23 @@ export function createApp(config: Config, provided?: Store, services: {
     const body=z.object({role:z.enum(['operator','member']).nullable()}).parse(req.body);
     identity.setUserRoom(userFor(req),String(req.params.id),String(req.params.roomId),body.role);res.json({ok:true});
   });
+  app.get('/api/admin/provisioning',auth,(req,res)=>{
+    const rows=identity.provisioningRooms(userFor(req));
+    res.json({rooms:rows.map(room=>({...room,spotifyConnected:runtime(room.roomId).spotify.connected}))});
+  });
+  app.put('/api/admin/provisioning/:roomId',auth,(req,res)=>{
+    const date=z.number().int().nonnegative().nullable();
+    const body=z.object({status:z.enum(['draft','submitted','issued']),cafeName:z.string().trim().max(120),cafeAddress:z.string().trim().max(500),licenseReference:z.string().trim().max(120),submittedAt:date,issuedAt:date,licenseExpiresAt:date,subscriptionExpiresAt:date,spotifyTrialExpiresAt:date,spotifyPremiumExpiresAt:date}).strict().parse(req.body);
+    if(body.status!=='draft'&&(!body.cafeName||!body.cafeAddress||!body.submittedAt))throw new AppError('Isi nama dan alamat kafe serta tanggal pengajuan sebelum mengubah status.',400);
+    if(body.status==='issued'&&(!body.licenseReference||!body.issuedAt||!body.licenseExpiresAt))throw new AppError('Isi nomor izin, tanggal terbit, dan tanggal kedaluwarsa sebelum menandai izin terbit.',400);
+    if(body.issuedAt&&body.licenseExpiresAt&&body.licenseExpiresAt<=body.issuedAt)throw new AppError('Tanggal kedaluwarsa izin harus setelah tanggal terbit.',400);
+    const provisioning=identity.updateProvisioning(userFor(req),String(req.params.roomId),body);
+    res.json({provisioning});
+  });
+  app.get('/api/rooms/:id/provisioning',auth,(req,res)=>{
+    const roomId=String(req.params.id),provisioning=identity.provisioning(userFor(req),roomId);
+    res.json({provisioning,spotifyConnected:runtime(roomId).spotify.connected});
+  });
   app.post('/api/rooms', auth, (req, res) => { const name = z.string().trim().min(2).max(80).regex(/^[^\r\n]+$/).parse(req.body.name); const id = identity.createRoom(userFor(req),name); res.status(201).json({id,name}); });
   app.get('/api/rooms/:id/autoplay',auth,(req,res)=>{
     const id=String(req.params.id);identity.require(userFor(req),id,controllers);const rt=runtime(id);

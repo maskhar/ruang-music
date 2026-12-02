@@ -8,6 +8,12 @@ import { AppError } from './types.ts';
 export type Role = 'owner' | 'operator' | 'member';
 export interface User { id: string; email: string; name: string; admin: boolean }
 export interface Room { id: string; name: string; role: Role; groupId: string | null; ownerName: string }
+export interface RoomProvisioning {
+  status:'draft'|'submitted'|'issued';cafeName:string;cafeAddress:string;licenseReference:string;
+  submittedAt:number|null;issuedAt:number|null;licenseExpiresAt:number|null;subscriptionExpiresAt:number|null;
+  spotifyTrialExpiresAt:number|null;spotifyPremiumExpiresAt:number|null;updatedAt:number|null;
+}
+const emptyProvisioning:RoomProvisioning={status:'draft',cafeName:'',cafeAddress:'',licenseReference:'',submittedAt:null,issuedAt:null,licenseExpiresAt:null,subscriptionExpiresAt:null,spotifyTrialExpiresAt:null,spotifyPremiumExpiresAt:null,updatedAt:null};
 
 function passwordHash(password: string, salt = randomBytes(16).toString('hex')) {
   return salt + ':' + scryptSync(password, salt, 64).toString('hex');
@@ -36,6 +42,7 @@ export class Identity {
       CREATE TABLE IF NOT EXISTS room_verifications (room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, code_ciphertext TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS command_receipts (id TEXT PRIMARY KEY, reply TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tv_views (token_hash TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_provisioning (room_id TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK(status IN ('draft','submitted','issued')), cafe_name TEXT NOT NULL, cafe_address TEXT NOT NULL, license_reference TEXT NOT NULL, submitted_at INTEGER, issued_at INTEGER, license_expires_at INTEGER, subscription_expires_at INTEGER, spotify_trial_expires_at INTEGER, spotify_premium_expires_at INTEGER, updated_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS room_members_user ON room_members(user_id);
       CREATE INDEX IF NOT EXISTS room_groups_room ON room_groups(room_id);`);
     const roomColumns = this.db.prepare('PRAGMA table_info(rooms)').all() as {name:string}[];
@@ -109,6 +116,22 @@ export class Identity {
   updateTvBrand(actor:User,roomId:string,name:string|null,logo:string|null){this.require(actor,roomId,['owner']);this.db.prepare('UPDATE rooms SET tv_name=?,tv_logo=? WHERE id=?').run(name,logo,roomId);}
   tvRoom(token:string){if(!token||token.length>100)return null;const row=this.db.prepare('SELECT v.room_id roomId,r.name roomName FROM tv_views v JOIN rooms r ON r.id=v.room_id WHERE v.token_hash=? AND r.deleted_at IS NULL').get(hash(token)) as {roomId:string;roomName:string}|undefined;return row||null;}
   private requireAdmin(actor: User) { if (!actor.admin) throw new AppError('Hanya admin sistem yang dapat mengelola pengguna.',403); }
+  provisioning(actor:User,roomId:string):RoomProvisioning {
+    this.require(actor,roomId,['owner','operator']);
+    const row=this.db.prepare('SELECT status,cafe_name cafeName,cafe_address cafeAddress,license_reference licenseReference,submitted_at submittedAt,issued_at issuedAt,license_expires_at licenseExpiresAt,subscription_expires_at subscriptionExpiresAt,spotify_trial_expires_at spotifyTrialExpiresAt,spotify_premium_expires_at spotifyPremiumExpiresAt,updated_at updatedAt FROM room_provisioning WHERE room_id=?').get(roomId) as unknown as RoomProvisioning|undefined;
+    return row || {...emptyProvisioning};
+  }
+  provisioningRooms(actor:User){
+    this.requireAdmin(actor);
+    return (this.db.prepare('SELECT r.id roomId,r.name roomName,u.name ownerName FROM rooms r JOIN users u ON u.id=r.owner_id WHERE r.deleted_at IS NULL ORDER BY r.created_at,r.id').all() as {roomId:string;roomName:string;ownerName:string}[]).map(room=>({...room,provisioning:this.provisioning(actor,room.roomId)}));
+  }
+  updateProvisioning(actor:User,roomId:string,value:Omit<RoomProvisioning,'updatedAt'>):RoomProvisioning {
+    this.requireAdmin(actor);
+    if(!this.isActiveRoom(roomId))throw new AppError('Ruang tidak ditemukan.',404);
+    this.db.prepare(`INSERT INTO room_provisioning(room_id,status,cafe_name,cafe_address,license_reference,submitted_at,issued_at,license_expires_at,subscription_expires_at,spotify_trial_expires_at,spotify_premium_expires_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(room_id) DO UPDATE SET status=excluded.status,cafe_name=excluded.cafe_name,cafe_address=excluded.cafe_address,license_reference=excluded.license_reference,submitted_at=excluded.submitted_at,issued_at=excluded.issued_at,license_expires_at=excluded.license_expires_at,subscription_expires_at=excluded.subscription_expires_at,spotify_trial_expires_at=excluded.spotify_trial_expires_at,spotify_premium_expires_at=excluded.spotify_premium_expires_at,updated_at=excluded.updated_at`).run(roomId,value.status,value.cafeName,value.cafeAddress,value.licenseReference,value.submittedAt,value.issuedAt,value.licenseExpiresAt,value.subscriptionExpiresAt,value.spotifyTrialExpiresAt,value.spotifyPremiumExpiresAt,Date.now());
+    return this.provisioning(actor,roomId);
+  }
   users(actor: User) {
     this.requireAdmin(actor);
     const rows = this.db.prepare('SELECT id,email,name,admin,disabled_at FROM users ORDER BY admin DESC,name COLLATE NOCASE').all() as {id:string;email:string;name:string;admin:number;disabled_at:number|null}[];
