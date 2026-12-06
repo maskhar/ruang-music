@@ -68,9 +68,16 @@ function App() {
   const canOpenPlayer = playerRoom === roomId && !!assignedRoom;
   useEffect(() => {
     if (!authenticated || !canOpenPlayer) return;
-    let stopped = false, restoring = false, restoredConnection = '', retry: ReturnType<typeof setTimeout>;
+    let stopped = false, restoring = false, restoredConnection = '', latestSnapshot: Snapshot | null = null, retry: ReturnType<typeof setTimeout>;
     const roomPlayer=new BrowserPlayer(() => ws.current, () => connection.current, setError, roomId, user?.id);player.current=roomPlayer;
-    const connect = () => { if(stopped)return;const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?roomId=${encodeURIComponent(roomId)}`); ws.current = socket; socket.onopen = () => {if(!stopped)setOnline(true);}; socket.onmessage = event => { if(stopped)return;const message = JSON.parse(event.data); if (message.type === 'hello') connection.current = message.connectionId; if (message.type === 'room_deleted') { setRooms(previous => previous.filter(room => room.id !== roomId)); leaveUnavailableRoom(); notice('Ruang ini sudah dihapus.'); return; } if (message.type === 'player_released') { roomPlayer.forget();roomPlayer.disconnect();notice('Player ruang ini diambil alih perangkat lain.');return; } if (message.type === 'snapshot') { if (!restoring && restoredConnection !== connection.current && message.data.spotifyConnected) { restoredConnection = connection.current; restoring = true; void roomPlayer.restore().catch(error => setError('Pemulihan player memerlukan aktivasi: ' + error.message)).finally(() => { restoring = false; }); } setState(message.data); if (!volumeEditing.current) setVolume(playbackView(message.data).volume); } if (message.type === 'volume') void roomPlayer.volume(message.volume); }; socket.onclose = () => { if(stopped)return;setOnline(false); connection.current = ''; retry = setTimeout(connect, 2000); }; };
+    const maybeRestore = () => {
+      const id = connection.current;
+      if (stopped || !id || !latestSnapshot?.spotifyConnected || restoring || restoredConnection === id) return;
+      restoredConnection = id;
+      restoring = true;
+      void roomPlayer.restore().catch(error => setError('Pemulihan player memerlukan aktivasi: ' + error.message)).finally(() => { restoring = false; });
+    };
+    const connect = () => { if(stopped)return;const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws?roomId=${encodeURIComponent(roomId)}`); ws.current = socket; socket.onopen = () => {if(!stopped)setOnline(true);}; socket.onmessage = event => { if(stopped)return;const message = JSON.parse(event.data); if (message.type === 'hello') { connection.current = message.connectionId; maybeRestore(); } if (message.type === 'room_deleted') { setRooms(previous => previous.filter(room => room.id !== roomId)); leaveUnavailableRoom(); notice('Ruang ini sudah dihapus.'); return; } if (message.type === 'player_released') { roomPlayer.forget();roomPlayer.disconnect();notice('Player ruang ini diambil alih perangkat lain.');return; } if (message.type === 'snapshot') { latestSnapshot = message.data; maybeRestore(); setState(message.data); if (!volumeEditing.current) setVolume(playbackView(message.data).volume); } if (message.type === 'volume') void roomPlayer.volume(message.volume); }; socket.onclose = () => { if(stopped)return;setOnline(false); connection.current = ''; retry = setTimeout(connect, 2000); }; };
     connect();
     void api<Snapshot>('/api/state','GET',undefined,roomId).then(result => {
       if (!stopped) setState(result);

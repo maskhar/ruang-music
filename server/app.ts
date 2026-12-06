@@ -594,7 +594,12 @@ export function createApp(config: Config, provided?: Store, services: {
   };
   app.post('/api/player/claim', auth, async (req, res) => {
     const rt = roomFor(req,controllers);
-    const body = z.object({ connectionId:z.string().uuid(), deviceId:z.string().min(1).max(200), takeover:z.boolean().default(false) }).parse(req.body);
+    const parsed = z.object({ connectionId:z.string().uuid(), deviceId:z.string().min(1).max(200), takeover:z.boolean().default(false) }).safeParse(req.body);
+    if (!parsed.success) {
+      const fields = [...new Set(parsed.error.issues.map(issue => String(issue.path[0] || 'body')))];
+      throw new AppError('Data player tidak valid (' + fields.join(', ') + '). Muat ulang ruang, lalu aktifkan player kembali.',400);
+    }
+    const body = parsed.data;
     if (!ownsConnection(req,rt,body.connectionId)) throw new AppError('Koneksi player tidak cocok dengan ruang ini.',409);
     const previous = rt.queue.lease?.connectionId, before = rt.queue.current()?.id;
     await rt.queue.claim(body.connectionId,body.deviceId,body.takeover);
