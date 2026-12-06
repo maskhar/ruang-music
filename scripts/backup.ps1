@@ -35,6 +35,8 @@ docker cp "${container}:${remotePath}" $target
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $target 'player.sqlite'))) {
     throw 'Penyalinan snapshot development gagal.'
 }
+& (Join-Path $PSScriptRoot 'verify-backup.ps1') -BackupPath $target
+if ($LASTEXITCODE -ne 0) { throw 'Backup tersalin, tetapi verifikasi gagal.' }
 docker exec $container node -e 'require("node:fs").rmSync(process.argv[1],{recursive:true})' $remotePath
 if ($LASTEXITCODE -ne 0) { throw 'Snapshot tersalin, tetapi salinan sementara di container belum dihapus.' }
 Write-Output ('Backup development tersimpan: ' + $target)

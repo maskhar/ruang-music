@@ -7,12 +7,14 @@ async function openSettings(page:Page, joinHandler:(route:Route)=>Promise<void>)
  await page.route('**/api/session',r=>r.fulfill({json:{authenticated:true,user:{id:'owner',name:'Pemilik',email:'owner@local',admin:true},rooms}}));
  await page.route('**/api/rooms',r=>r.fulfill({json:{rooms}}));
  await page.route('**/api/rooms/default/pairing',r=>r.fulfill({json:{code:'0123456789abcdef0123',expiresAt:Date.now()+600000}}));
+ await page.route('**/api/rooms/default/members',r=>r.fulfill({json:{members:[]}}));
+ await page.route('**/api/rooms/default/autoplay',r=>r.fulfill({json:{enabled:false,paused:false,shuffle:false,tracks:[]}}));
  await page.route('**/api/state',r=>r.fulfill({json:snapshot}));
  await page.route('**/api/rooms/default/whatsapp/join',joinHandler);
  await page.routeWebSocket('**/ws**',ws=>{ws.send(JSON.stringify({type:'hello',connectionId:'browser-test'}));ws.send(JSON.stringify({type:'snapshot',data:snapshot}));});
  await page.goto('/?room=default');
  await page.getByRole('button',{name:'Atur koneksi'}).click();
- await expect(page.getByRole('dialog')).toBeVisible();
+ await expect(page.getByRole('region',{name:'Pengaturan ruang'})).toBeVisible();
  await expect(page.getByLabel('Tautan undangan grup WhatsApp')).toBeVisible();
 }
 
@@ -38,7 +40,7 @@ test('join grup mock sukses tanpa melewati verifikasi pairing',async({page})=>{
  await page.getByLabel('Tautan undangan grup WhatsApp').fill(groupLink);
  await page.getByRole('button',{name:'Gabungkan Carubra'}).click();
  await expect(page.getByRole('status').filter({hasText:'berhasil bergabung'})).toContainText('/hubungkan');
- await expect(page.getByRole('dialog').getByText('/hubungkan 0123456789abcdef0123')).toBeVisible();
+ await expect(page.getByRole('region',{name:'Pengaturan ruang'}).getByText('/hubungkan 0123456789abcdef0123')).toBeVisible();
  expect(calls).toBe(1);
 });
 
@@ -47,7 +49,7 @@ test('join error tidak membocorkan invite URL ke UI',async({page})=>{
  await openSettings(page,route=>route.fulfill({status:502,json:{error}}));
  await page.getByLabel('Tautan undangan grup WhatsApp').fill(groupLink);
  await page.getByRole('button',{name:'Gabungkan Carubra'}).click();
- await expect(page.getByRole('alert')).toContainText('[tautan disembunyikan]');
- await expect(page.getByRole('alert')).not.toContainText('AbCdEfGhIjKlMnOpQrStUv');
+ await expect(page.getByRole('alert').filter({hasText:'WAHA gagal'})).toContainText('[tautan disembunyikan]');
+ await expect(page.getByRole('alert').filter({hasText:'WAHA gagal'})).not.toContainText('AbCdEfGhIjKlMnOpQrStUv');
  await expect(page.getByLabel('Tautan undangan grup WhatsApp')).toHaveValue('');
 });

@@ -1,5 +1,7 @@
 # Ruang Musik · Carubra
 
+> Catatan: bagian awal dokumen menjelaskan instalasi produksi lama. Untuk deployment `maskhar-dev`, gunakan bagian **Lingkungan pengembangan maskhar-dev** di bawah. Konfigurasi live harus dibaca dari `.env` lingkungan masing-masing; jangan gunakan ID grup, URL callback, atau session produksi dari contoh lama untuk dev.
+
 Browser player Spotify dengan antrean request bersama. Semua request WhatsApp/web disimpan di server; Spotify hanya menerima satu lagu ketika request mendapat giliran. Audio langsung dari Spotify Web Playback SDK ke browser player.
 
 ## Alur aktif
@@ -149,6 +151,12 @@ Satu grup hanya dapat dipasangkan ke satu ruang. Pemilik perlu melepas grup dari
 
 Pemilik atau admin dapat membuka **Pengaturan → Akses kontrol WhatsApp**, memilih grup, lalu klik **Muat anggota grup**. Centang anggota yang boleh mengontrol musik dan simpan. Daftar izin berlaku per grup untuk `/next` (`/skip`), `/stop`, `/pause`, dan `/volume` (`/vol`). Jika daftar kosong, command tersebut tidak bisa dijalankan lewat WhatsApp. Server memeriksa kembali keanggotaan grup untuk kontrol. Command request lagu dan peran dashboard mengikuti aturan sebelumnya.
 
-Database `player.sqlite` lama tetap dipakai oleh Ruang utama, termasuk antrean dan koneksi Spotify yang sudah tersimpan. `identity.sqlite` menyimpan akun dan keanggotaan. Ruang baru memiliki database sendiri di `rooms/`. Gunakan `scripts/backup.ps1` untuk mencadangkan ketiganya.
+Database `player.sqlite` lama tetap dipakai oleh Ruang utama, termasuk antrean dan koneksi Spotify yang sudah tersimpan. `identity.sqlite` menyimpan akun dan keanggotaan. Ruang baru memiliki database sendiri di `rooms/`. Gunakan `scripts/backup.ps1` untuk membuat snapshot SQLite dan menjalankan pemeriksaan integritas. Backup lama bisa diperiksa ulang dengan `scripts/verify-backup.ps1 -BackupPath <folder-backup>`. Restore development hanya dari backup di folder project, setelah backup tersebut lolos pemeriksaan:
+
+```powershell
+.\scripts\restore.ps1 -BackupPath .\backups\dev-player-YYYYMMDD-HHmmss-fff -ConfirmRestore "RESTORE DEVELOPMENT DATABASES"
+```
+
+Restore menghentikan dan menyalakan kembali container `dev-spotify-player`, lalu memeriksa `/healthz`. Script menolak volume selain volume development. Restore drill produksi tetap harus dilakukan terpisah.
 
 Pemilik atau admin bisa menghapus ruang dari kartu dashboard. Penghapusan mencabut akses, undangan, player, koneksi Spotify, dan ikatan WhatsApp untuk ruang tersebut. Antrean dan riwayat disimpan di SQLite sebagai arsip pemulihan; ruang yang dihapus tidak kembali setelah restart.
