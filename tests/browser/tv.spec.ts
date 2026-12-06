@@ -70,3 +70,28 @@ test('TV fits varied desktop sizes and resizes without clipping main panels',asy
     expect(Math.max(dimensions.screenBottom,dimensions.queueBottom,dimensions.artBottom,dimensions.footerBottom)).toBeLessThanOrEqual(height+1);
   }
 });
+
+test('TV shows up to 10 requests and auto-scrolls a long desktop queue',async({page},info)=>{
+  test.skip(info.project.name!=='desktop','Queue auto-scroll is desktop-only');
+  const requests=Array.from({length:10},(_,index)=>({title:`Track ${index+1}`,artist:'Red Valley',image:'',requester:'Rina Wijaya',durationMs:180000}));
+  const data={roomName:'Cafe Senja',current:{...requests[0],title:'Now Playing'},queue:requests,queueCount:requests.length,playback:{paused:false,positionMs:30000,durationMs:180000,updatedAt:Date.now()}};
+  await page.route(`**/api/tv/${token}`,route=>route.fulfill({json:data}));
+  await page.routeWebSocket('**/tv/ws**',ws=>ws.send(JSON.stringify({type:'tv_snapshot',data})));
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto(`/tv/${token}`);
+  const list=page.locator('.tv-queue ol');
+  await expect(page.locator('.tv-queue li')).toHaveCount(10);
+  await expect(page.getByRole('img',{name:'Visualisasi musik bergerak saat lagu diputar'})).toBeVisible();
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop),{timeout:10000}).toBeGreaterThan(0);
+});
+
+test('TV visualizer stays still while paused and respects reduced motion',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const current={title:'Marah',artist:'Red Valley',image:'',requester:'Rina Wijaya',durationMs:180000};
+  const data={roomName:'Cafe Senja',current,queue:[],queueCount:0,playback:{paused:true,positionMs:30000,durationMs:180000,updatedAt:Date.now()}};
+  await page.route(`**/api/tv/${token}`,route=>route.fulfill({json:data}));
+  await page.routeWebSocket('**/tv/ws**',ws=>ws.send(JSON.stringify({type:'tv_snapshot',data})));
+  await page.goto(`/tv/${token}`);
+  await expect(page.getByRole('img',{name:'Visualisasi musik diam'})).toBeVisible();
+  expect(await page.locator('.tv-spectrum i').first().evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+});
