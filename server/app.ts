@@ -473,9 +473,14 @@ export function createApp(config: Config, provided?: Store, services: {
   const tvSnapshot=(rt:Runtime,token:string)=>{
     const state=snapshot(rt),current=state.current;
     const brand=identity.tvRoom(token)?.roomId===rt.id?identity.tvBrand(rt.id):null;
-    const active=current && current.status==='playing' && (state.playback.connected || state.spotifyPlayback.current?.uri===current.uri) ? current : state.autoplayCurrent && ((state.playback.connected&&!state.playback.paused)||state.spotifyPlayback.current?.uri===state.autoplayCurrent.uri) ? {...state.autoplayCurrent,requester:'Musik otomatis'} : null;
+    const observed=state.spotifyPlayback,observedFresh=!observed.syncError&&observed.observedAt>0&&Date.now()-observed.observedAt<30000;
+    const observedForPlayer=observedFresh&&!!observed.current&&!!rt.queue.lease&&observed.deviceId===rt.queue.lease.deviceId;
+    const active=current && (current.status==='starting'||(current.status==='playing'&&(state.playback.connected||observed.current?.uri===current.uri))) ? current : state.autoplayCurrent && ((state.playback.connected&&!state.playback.paused)||observed.current?.uri===state.autoplayCurrent.uri) ? {...state.autoplayCurrent,requester:'Musik otomatis'} : observedForPlayer ? {...observed.current!,requester:'Spotify'} : null;
+    const activePlayback=active&&observedForPlayer&&active.uri===observed.current?.uri&&!current&&state.autoplayCurrent?.uri!==active.uri
+      ? {paused:observed.paused,positionMs:observed.positionMs,durationMs:observed.durationMs,updatedAt:observed.observedAt}
+      : {paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt};
     const track=(item:import('./types.ts').Track&{requester?:string})=>({title:item.title,artist:item.artist,image:item.image,durationMs:item.durationMs,requester:item.requester==='Musik otomatis'?'Musik otomatis':item.requester&&/^\+?\d{8,}(?:@[^\s]+)?$/.test(item.requester.trim())?'Tamu':item.requester||'Spotify'});
-    return {roomName:brand?.name||rt.name,roomLogo:brand?.logo?`/api/tv/${token}/logo?v=${hash(brand.logo).slice(0,12)}`:null,current:active?track(active):null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,10).map(track),playback:active?{paused:state.playback.paused,positionMs:state.playback.positionMs,durationMs:state.playback.durationMs,updatedAt:state.playback.updatedAt}:null};
+    return {roomName:brand?.name||rt.name,roomLogo:brand?.logo?`/api/tv/${token}/logo?v=${hash(brand.logo).slice(0,12)}`:null,current:active?{...track(active),status:current?.uri===active.uri?current.status:'playing'}:null,queueCount:state.queue.length,queue:state.queue.filter((item):item is NonNullable<typeof item>=>!!item).slice(0,10).map(track),playback:active?activePlayback:null};
   };
   app.get('/api/tv/:token/logo',(req,res)=>{
     const token=String(req.params.token);
