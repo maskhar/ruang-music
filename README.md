@@ -1,5 +1,7 @@
 # Ruang Musik · Carubra
 
+Konsep fitur yang belum diimplementasikan: [Equalizer per ruang](docs/concepts/equalizer-audio-pipeline.md). EQ dashboard menunggu jalur audio yang sah dan dapat diproses aplikasi; Spotify Web Playback SDK saat ini tidak mengekspos audio untuk pemrosesan EQ.
+
 > Catatan: bagian awal dokumen menjelaskan instalasi produksi lama. Untuk deployment `maskhar-dev`, gunakan bagian **Lingkungan pengembangan maskhar-dev** di bawah. Konfigurasi live harus dibaca dari `.env` lingkungan masing-masing; jangan gunakan ID grup, URL callback, atau session produksi dari contoh lama untuk dev.
 
 Browser player Spotify dengan antrean request bersama. Semua request WhatsApp/web disimpan di server; Spotify hanya menerima satu lagu ketika request mendapat giliran. Audio langsung dari Spotify Web Playback SDK ke browser player.
