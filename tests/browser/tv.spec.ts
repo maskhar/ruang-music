@@ -82,6 +82,8 @@ test('TV shows up to 10 requests and auto-scrolls a long desktop queue',async({p
   const list=page.locator('.tv-queue ol');
   await expect(page.locator('.tv-queue li')).toHaveCount(10);
   await expect(page.getByRole('img',{name:'Visualisasi musik bergerak saat lagu diputar'})).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(await list.evaluate(el=>el.scrollTop)).toBeLessThan(40);
   await expect.poll(()=>list.evaluate(el=>el.scrollTop),{timeout:10000}).toBeGreaterThan(0);
 });
 
