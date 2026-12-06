@@ -91,6 +91,18 @@ export class Queue extends EventEmitter {
       if (current && !this.lease && !observation.syncError && observation.observedAt) {
         if (observation.current?.uri === current.uri) { current.positionMs = observation.positionMs; this.store.save(current); }
       }
+      // Spotify REST can confirm the active request even when SDK telemetry
+      // arrives without its track URI. Only trust the room's leased device.
+      if (current?.status === 'starting' && this.lease && !observation.syncError && observation.observedAt > 0 && Date.now() - observation.observedAt < 30000 && observation.deviceId === this.lease.deviceId && observation.current?.uri === current.uri && !observation.paused) {
+        current.positionMs = observation.positionMs;
+        this.store.confirmStarted(current);
+        this.armed = true;
+        this.lastState = { uri: current.uri, paused: false, positionMs: observation.positionMs, durationMs: observation.durationMs };
+        this.playback = { ...this.playback, paused: false, positionMs: observation.positionMs, durationMs: observation.durationMs, updatedAt: observation.observedAt, error: '', needsGesture: false };
+        this.missingPlayback = null;
+        this.changed();
+        return;
+      }
       // A disconnected SDK is not proof of completion. Require repeated,
       // successful Spotify reads and leave untouched requests available to play.
       if (!current || this.lease || observation.syncError || !observation.observedAt || observation.current?.uri === current.uri) { this.missingPlayback = null; return; }
