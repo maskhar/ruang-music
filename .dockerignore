@@ -1,5 +1,7 @@
 node_modules
 .git
+.idea
+android
 .env
 data
 backups

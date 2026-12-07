@@ -737,7 +737,7 @@ export function createApp(config: Config, provided?: Store, services: {
       }
     } finally { finishIntegration(); }
   });
-  const web = resolve('dist'); if (existsSync(web)) { app.use(express.static(web, { maxAge: '1h', index: false })); app.get('/{*path}', (req, res, next) => { if (req.path.startsWith('/api/') || req.path.startsWith('/auth/')) return next(); res.set('Cache-Control', 'no-cache').sendFile(join(web, 'index.html')); }); }
+  const web = resolve('dist'); if (existsSync(web)) { app.get('/.well-known/assetlinks.json', (_req,res,next) => { const file=join(web,'.well-known','assetlinks.json'); if(!existsSync(file))return next(); res.type('application/json').sendFile(file,{dotfiles:'allow'}); }); app.use(express.static(web, { maxAge: '1h', index: false })); app.get('/{*path}', (req, res, next) => { if (req.path.startsWith('/api/') || req.path.startsWith('/auth/')) return next(); res.set('Cache-Control', 'no-cache').sendFile(join(web, 'index.html')); }); }
   app.use((_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { const status = error instanceof AppError ? error.status : error instanceof z.ZodError ? 400 : 500; res.status(status).json({ error: error instanceof z.ZodError ? 'Data input tidak valid.' : status === 500 ? 'Terjadi kesalahan server. Coba lagi.' : (error as Error).message }); if (status === 500) console.error('Server error:', (error as Error).name); });
   const validClient = (token: string, roomId: string) => {

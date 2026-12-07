@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.carubra.ruangmusik",
+      "sha256_cert_fingerprints": [
+        "34:28:08:57:EC:96:AB:27:3E:E6:D9:F9:74:D6:F0:74:C1:8A:89:30:30:46:D6:5E:7D:4F:21:83:A2:C2:1B:2C"
+      ]
+    }
+  }
+]

@@ -134,3 +134,9 @@ Sebelum rilis native publik, direkomendasikan menambahkan `Idempotency-Key` untu
 6. Baru setelah kontrak stabil, pertimbangkan versi API, OpenAPI, refresh-token native, dan idempotency keys.
 
 **Base URL production tidak boleh menjadi default build debug.** Gunakan flavor/build config terpisah untuk dev dan production; jangan mengubah domain aktif sebagai efek samping build.
+
+## Prasyarat website untuk Android TWA
+
+Website development menyediakan Digital Asset Links di `https://dev-ruangmusic.carubra.com/.well-known/assetlinks.json` untuk package `com.carubra.ruangmusik` dan sertifikat debug SHA-256 `34:28:08:57:EC:96:AB:27:3E:E6:D9:F9:74:D6:F0:74:C1:8A:89:30:30:46:D6:5E:7D:4F:21:83:A2:C2:1B:2C`. Android launcher TWA harus membuka `https://dev-ruangmusic.carubra.com/?app=player`; URL dapat menambahkan `&room=<roomId>` untuk memilih ruang tertentu. Tanpa room ID, website memilih ruang terakhir yang diizinkan akun.
+
+Asset link ini hanya mengotorisasi debug certificate pada domain dev. Sebelum rilis, tambahkan fingerprint sertifikat release yang benar (atau Play App Signing fingerprint bila didistribusikan melalui Play) dan buat hubungan terpisah pada domain production. Player route adalah tampilan website, bukan jaminan Spotify SDK bisa memutar audio di setiap perangkat/browser.
